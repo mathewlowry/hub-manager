@@ -61,6 +61,12 @@ that established tags surface first — type "soc" and *social media* (460 uses)
 sorts above *social capital* (3). Enter accepts, the tag becomes a chip,
 backspace on an empty field removes the last one.
 
+**Hub tags go in `hub_tags`, not `tags`.** `tags` is one of Obsidian's built-in
+properties: it refuses a space, a dot or a plus, and anything written there joins
+the vault-wide tag index. A great many hub tags are multi-word, so they would be
+both unenterable and, where they did fit, mixed in with the tags you file notes
+with.
+
 **Hub tags are not your vault's tags.** The vocabulary is a plain list in
 `hub/hub tags.md` — reader-facing topic labels, not the hashtags you file notes
 with. The two cannot even share a format: an Obsidian hashtag cannot contain a

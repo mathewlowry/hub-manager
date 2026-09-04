@@ -44,7 +44,7 @@ export const DEFAULT_CURATED_TEMPLATE = [
 	"source: curated",
 	"visibility: {{visibility}}",
 	"publish: false",
-	"tags: {{tags}}",
+	"hub_tags: {{tags}}",
 	'description: "{{description}}"',
 	"target_url: {{target_url}}",
 	'author: "{{author}}"',
@@ -74,7 +74,7 @@ export const DEFAULT_HOSTED_TEMPLATE = [
 	"source: hosted",
 	"visibility: {{visibility}}",
 	"publish: false",
-	"tags: {{tags}}",
+	"hub_tags: {{tags}}",
 	'description: "{{description}}"',
 	"slug: {{slug}}",
 	"version: 1",
@@ -132,7 +132,12 @@ export function escapeYaml(value: string): string {
 }
 
 /**
- * Tags as a YAML flow sequence.
+ * Tags as a YAML flow sequence, for the `hub_tags` field.
+ *
+ * **Not `tags`.** That key is one of Obsidian's built-in properties, typed as
+ * Tags: it rejects a space, a dot or a plus, which rules out 298 of the 1,661
+ * tags on the live hub, and anything written there would also join the
+ * vault-wide tag index alongside the project tags. See `hub item field set.md`.
  *
  * Quoted individually because a hub tag may contain spaces, commas or a colon —
  * *social media*, *product/market fit* — and an unquoted flow sequence would
