@@ -9,7 +9,7 @@ network, no PDS, no credentials — not even a settings field for them. Publishi
 is a separate stage, blocked on the MyHub lexicon; everything here is unblocked
 by it, which is the reason this exists first.
 
-## The three commands
+## The commands
 
 All from the command palette. **A command that cannot apply does not appear** —
 "Create new version" is simply absent on a curated item, so the plugin never
@@ -20,6 +20,7 @@ offers you the wrong thing.
 | **Hub it** | A note is worth keeping on the hub | Creates a curated item in `hub/curated/` |
 | **New hosted item** | You are about to write something yourself | Creates an empty item in `hub/site/`, with a slug |
 | **Create new version** | A published hosted item needs a substantive revision | Archives the current text, and bumps the live file to the next version |
+| **Edit hub tags** | An existing item needs different tags | Opens the tag field on the current item and writes it back |
 
 No ribbon icons, no status bar, nothing automatic, and no default hotkeys. Every
 command is invoked deliberately.
@@ -74,20 +75,25 @@ space, and a great many hub tags do. If the current note has tags of its own, th
 modal shows them for reference and never copies them; mapping one vocabulary onto
 the other is a judgement, and a wrong guess ships publicly.
 
-### In the file, as well as the modal
+### Tags on an item that already exists
 
-The same vocabulary is offered while you edit `hub_tags` in the frontmatter
-itself. Start typing on a list item and the suggestions appear, ranked the same
-way.
+**Command palette → "Edit hub tags"**, on any note inside the hub root. It opens
+the same field, pre-filled with the tags the item already carries, and writes
+them back. This is the one to reach for day to day: it works in Live Preview, in
+Source mode and in Reading view, and leaves the properties table exactly as
+Obsidian renders it.
 
-**It works on the YAML as text**, which means Source mode (Ctrl+E), or Live
-Preview with *Settings → Editor → Properties in document* set to **Source**. It
-does **not** work in the Properties panel: that is Obsidian's own widget, with no
-supported way for a plugin to add suggestions to it. Reaching into its internals
-would work until the next Obsidian release quietly changed them.
+There is also type-ahead **in the YAML itself**, on `hub_tags` list items — but
+it comes with a condition worth knowing before you rely on it. It needs the
+frontmatter rendered as text, and that is governed by *Settings → Editor →
+Properties in document → **Source***, which is a permanent choice: the edit-mode
+toggle does not switch it per note. So the YAML suggestions are for people who
+prefer to live in raw frontmatter. Everyone else wants the command.
 
-The Properties panel is also where Obsidian's built-in tag validation lives,
-which is why `hub_tags` is not called `tags` — see above.
+Neither reaches the **Properties panel**. That is Obsidian's own widget, with no
+supported way for a plugin to add suggestions to it; reaching into its internals
+would work until the next release quietly changed them. It is also where
+Obsidian's tag validation lives, which is why `hub_tags` is not called `tags`.
 
 Typing something the list does not contain offers **"Create tag: …"**. That label
 is the only guard, deliberately — it makes creating a tag a visible act rather

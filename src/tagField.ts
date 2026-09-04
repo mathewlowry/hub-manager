@@ -97,7 +97,9 @@ export class TagField {
 		private vocabulary: () => HubTag[],
 		private allowNew: () => boolean,
 		private onCreate: (name: string) => void,
+		initial: string[] = [],
 	) {
+		this.tags = [...initial];
 		this.chipsEl = container.createDiv({ cls: "hub-manager-chips" });
 		this.chipsEl.style.display = "flex";
 		this.chipsEl.style.flexWrap = "wrap";
@@ -129,6 +131,10 @@ export class TagField {
 				this.renderChips();
 			}
 		});
+
+		// Chips for whatever the item already carries, so editing starts from the
+		// current state rather than from an empty field that would replace it.
+		this.renderChips();
 	}
 
 	getTags(): string[] {

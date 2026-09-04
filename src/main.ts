@@ -21,6 +21,7 @@
  */
 
 import { Plugin, TFile, normalizePath } from "obsidian";
+import { canEditHubTags, editHubTags } from "./editTags";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
@@ -58,6 +59,20 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canHubIt(this.app, this.settings)) return false;
 				if (!checking) void hubIt(this.app, this.settings);
+				return true;
+			},
+		});
+
+		// Tags on an item that already exists. The creation modal is gone by then,
+		// and type-ahead in the YAML needs the frontmatter rendered as text — which
+		// is a permanent setting, not something Ctrl+E toggles. This works whatever
+		// the properties display is set to.
+		this.addCommand({
+			id: "edit-hub-tags",
+			name: "Edit hub tags",
+			checkCallback: (checking) => {
+				if (!canEditHubTags(this.app, this.settings)) return false;
+				if (!checking) void editHubTags(this.app, this.settings);
 				return true;
 			},
 		});
