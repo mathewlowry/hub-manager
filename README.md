@@ -27,7 +27,8 @@ command is invoked deliberately.
 ## Hub it
 
 Run it on any note. It reads whatever recognised frontmatter that note carries —
-`title`, `target_url`, `author`, `site`, `source_published`, `clipped` — fills
+`title`, `target_url`, `author`, `site`, `source_published`, `clipped`,
+`coverImage` — fills
 what it finds, and asks for the rest.
 
 It is **not** "hub this reading-queue item". It works on a reading-queue note
@@ -44,6 +45,11 @@ Two rules are enforced in code rather than left to habit:
 - **Nothing is ever created with `publish: true`.** Publishing sweeps on that
   flag, so a newborn item flagged for release would go out regardless of where
   it sits.
+
+**The body it creates is empty**, apart from the title as a heading. What you
+type into it is the whole of your take on the resource — no `[Original]` link
+repeating a field the item already carries, and no prompt heading competing with
+your own first line.
 
 The new item opens **beside the note it came from**, so its metadata can be
 checked against the source without switching panes. Turn that off in settings.
@@ -131,7 +137,7 @@ rather than losing the item.
 
 Placeholders: `{{title}}`, `{{type}}`, `{{visibility}}`, `{{tags}}`,
 `{{description}}`, `{{target_url}}`, `{{author}}`, `{{site}}`,
-`{{source_published}}`, `{{clipped}}`, `{{slug}}`.
+`{{source_published}}`, `{{clipped}}`, `{{coverImage}}`, `{{slug}}`.
 
 ## Building from source
 

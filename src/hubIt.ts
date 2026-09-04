@@ -53,6 +53,9 @@ export function readSourceFields(app: App, file: TFile | null): SourceFields {
 		site: str(fm?.site),
 		sourcePublished: str(fm?.source_published) || str(fm?.published),
 		clipped: str(fm?.clipped),
+		// `coverImage` and not `cover_image`: obsidian-standard-site hardcodes
+		// that spelling, the same reason `publish` is not renameable either.
+		coverImage: str(fm?.coverImage),
 		projectTags: tags,
 	};
 }
@@ -203,6 +206,7 @@ async function createCuratedItem(
 			// the item is the same resource, and the queue note already knows when
 			// it arrived. Only a hub item with no source falls back to today.
 			clipped: source.clipped || today(),
+			coverImage: source.coverImage,
 		});
 
 		const path = uniquePath(app, settings.curatedFolder, result.title);

@@ -107,6 +107,8 @@ export interface SourceFields {
 	sourcePublished: string;
 	/** When the source note says the resource entered the queue. */
 	clipped: string;
+	/** The resource's lead image, as an absolute URL. */
+	coverImage: string;
 	/**
 	 * The source note's own tags.
 	 *
@@ -124,5 +126,6 @@ export const EMPTY_SOURCE: SourceFields = {
 	site: "",
 	sourcePublished: "",
 	clipped: "",
+	coverImage: "",
 	projectTags: [],
 };

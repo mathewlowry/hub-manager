@@ -29,7 +29,13 @@ const CONTROL_CHARS = new RegExp(
  * **No `slug`** — the hub does not host the text, so there is no page of its own
  * to keep at a stable address. **No article body**, ever: the clipped text of a
  * third party's article stays in the reading queue, and only metadata crosses.
- * The body here is yours to write.
+ * **The body is empty apart from the heading, and that is the second draft.** The
+ * first put an `[Original](…)` link and a `## Why this is here` prompt in it.
+ * Both were scaffolding rather than content: the URL is already a field, so
+ * repeating it in the body duplicates what anything rendering the item already
+ * has, and the prompt got in the way — Mathew wrote his comment *above* the
+ * heading meant to invite it. What you type here is the whole of your take on the
+ * resource, with nothing competing with it.
  */
 export const DEFAULT_CURATED_TEMPLATE = [
 	"---",
@@ -44,14 +50,11 @@ export const DEFAULT_CURATED_TEMPLATE = [
 	'author: "{{author}}"',
 	'site: "{{site}}"',
 	'source_published: "{{source_published}}"',
+	"coverImage: {{coverImage}}",
 	"clipped: {{clipped}}",
 	"---",
 	"",
 	"# {{title}}",
-	"",
-	"[Original]({{target_url}})",
-	"",
-	"## Why this is here",
 	"",
 	"",
 ].join("\n");
