@@ -1,0 +1,156 @@
+# HubManager
+
+An Obsidian plugin for managing MyHub items inside your vault: create a curated
+item from any note, start a hosted item you will write yourself, and take a
+permanent version of something already published.
+
+**This is the local half, and it touches nothing outside your vault.** No
+network, no PDS, no credentials — not even a settings field for them. Publishing
+is a separate stage, blocked on the MyHub lexicon; everything here is unblocked
+by it, which is the reason this exists first.
+
+## The three commands
+
+All from the command palette. **A command that cannot apply does not appear** —
+"Create new version" is simply absent on a curated item, so the plugin never
+offers you the wrong thing.
+
+| Command | When | What it does |
+|---|---|---|
+| **Hub it** | A note is worth keeping on the hub | Creates a curated item in `hub/curated/` |
+| **New hosted item** | You are about to write something yourself | Creates an empty item in `hub/site/`, with a slug |
+| **Create new version** | A published hosted item needs a substantive revision | Archives the current text, and bumps the live file to the next version |
+
+No ribbon icons, no status bar, nothing automatic, and no default hotkeys. Every
+command is invoked deliberately.
+
+## Hub it
+
+Run it on any note. It reads whatever recognised frontmatter that note carries —
+`title`, `target_url`, `author`, `site`, `source_published`, `clipped` — fills
+what it finds, and asks for the rest.
+
+It is **not** "hub this reading-queue item". It works on a reading-queue note
+because that note happens to carry those fields, not because this plugin knows
+anything about reading queues. It works just as well on any note with a URL, and
+on a note with nothing at all. The link between the two plugins is a documented
+frontmatter vocabulary, not an API.
+
+Two rules are enforced in code rather than left to habit:
+
+- **Only metadata crosses.** The clipped article body never travels into a hub
+  item. A reading-queue note holds a third party's full text, and that is a
+  copyright boundary.
+- **Nothing is ever created with `publish: true`.** Publishing sweeps on that
+  flag, so a newborn item flagged for release would go out regardless of where
+  it sits.
+
+The new item opens **beside the note it came from**, so its metadata can be
+checked against the source without switching panes. Turn that off in settings.
+
+## Tags
+
+The tag field is **type-ahead**: start typing and matching tags appear, ranked so
+that established tags surface first — type "soc" and *social media* (460 uses)
+sorts above *social capital* (3). Enter accepts, the tag becomes a chip,
+backspace on an empty field removes the last one.
+
+**Hub tags are not your vault's tags.** The vocabulary is a plain list in
+`hub/hub tags.md` — reader-facing topic labels, not the hashtags you file notes
+with. The two cannot even share a format: an Obsidian hashtag cannot contain a
+space, and a great many hub tags do. If the current note has tags of its own, the
+modal shows them for reference and never copies them; mapping one vocabulary onto
+the other is a judgement, and a wrong guess ships publicly.
+
+Typing something the list does not contain offers **"Create tag: …"**. That label
+is the only guard, deliberately — it makes creating a tag a visible act rather
+than a side effect of pressing Enter, and a confirmation on every new tag would
+tax every new idea to catch a rare typo. New tags are appended to the list file.
+Turn creation off entirely if you keep a controlled vocabulary.
+
+## New hosted item
+
+A command rather than a folder template, and the slug is the whole reason. A
+hosted item's URL derives from its slug, so the slug is its address and must not
+change. A template cannot generate one from the title, and a hand-typed slug is a
+hand-typed mistake in the one field whose job is to stay correct forever.
+
+So the modal generates the slug, shows it, and lets you edit it — visible and
+changeable at the one moment when changing it is free. It tracks the title until
+you touch it, and then stops.
+
+## Create new version
+
+For a **hosted, published** item only — curated items are not versioned, and a
+permanent snapshot is never edited again.
+
+It writes a snapshot of the current text into `hub/site/archive/`, marked
+`permanent: true` with its own slug, and bumps the live file to the next version.
+
+**Nothing is published and nothing on the web changes.** The live file keeps its
+slug, its records and its URL, and `publish: false` *holds* the current version
+in place while you write the next one into the same file. Abandoning a revision
+is free: delete the snapshot, reset `version`, flip the flag back.
+
+One thing it does deliberately: **the snapshot does not inherit the live item's
+rkeys.** Those address the live records; a snapshot carrying them would, on its
+first publish, overwrite the very version it exists to preserve.
+
+**Known gap.** The active file should also carry a link to the archived version
+in its body, as an absolute hub URL — a wikilink to an unpublished note does not
+survive the transform into something a reader can follow. That link is not
+written yet, because the hub's item URL pattern is still an open question.
+
+## Settings
+
+| Setting | Default | Notes |
+|---|---|---|
+| Hub root | `hub` | Everything hangs off it; also the fence |
+| Hosted / Archive / Curated folders | `hub/site`, `hub/site/archive`, `hub/curated` | Folders track *source*, not state |
+| Enforce folder scope | on | Refuse to act on files outside the hub root |
+| Default Type | Like | Changeable in the modal every time |
+| Default visibility | `public` | A string, not a switch — an audience identifier slots in here later |
+| Hub tag list | `hub/hub tags.md` | Not the reading queue's project tags |
+| Allow new tags | on | The "Create tag:" label is the guard |
+| Open beside source | on | Vertical split |
+| Warn on missing slug | on | Without a slug the URL follows the filename |
+| Templates | *(built-in)* | Plain markdown with `{{placeholders}}` — **not** Templater templates |
+| Debug logging | off | Detail to the developer console |
+
+`publish` is not on that list. Nothing is ever created cleared for release, and
+that is not a preference.
+
+## Templates
+
+Both item shapes come from a template so the frontmatter can be restructured
+without a rebuild. They are plain markdown with `{{placeholders}}`, not Templater
+syntax: Templater only runs when Obsidian inserts a template, and a plugin
+writing a file directly cannot use one without depending on it. A missing or
+unreadable path falls back to the built-in default, so a typo degrades the note
+rather than losing the item.
+
+Placeholders: `{{title}}`, `{{type}}`, `{{visibility}}`, `{{tags}}`,
+`{{description}}`, `{{target_url}}`, `{{author}}`, `{{site}}`,
+`{{source_published}}`, `{{clipped}}`, `{{slug}}`.
+
+## Building from source
+
+Requires Node.js.
+
+```
+npm install
+npm run release
+```
+
+`release` type-checks, bundles, and copies `main.js`, `manifest.json` and this
+README into the vault beside your notes. The vault is *found* — a sibling folder
+containing `.obsidian` — rather than named, because the folder name differs
+between machines. Set `VAULT_PATH` to override.
+
+The settings screen shows the version and the build time side by side. They come
+from two different files that sync between devices separately, so when a device
+looks out of date, that line is what tells you which half arrived.
+
+## Licence
+
+MIT.

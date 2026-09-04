@@ -1,0 +1,160 @@
+import { App, PluginSettingTab, Setting } from "obsidian";
+import type HubManagerPlugin from "./main";
+import { HUB_TYPES, HubType } from "./types";
+
+export class HubManagerSettingTab extends PluginSettingTab {
+	private plugin: HubManagerPlugin;
+
+	constructor(app: App, plugin: HubManagerPlugin) {
+		super(app, plugin);
+		this.plugin = plugin;
+	}
+
+	display(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+
+		// The version from the loaded manifest, and the build compiled into this
+		// bundle. They live in two different files that travel between devices
+		// separately, so showing both is what makes "which build is this device
+		// running?" answerable — a lesson from the sibling plugin, where a phone
+		// sat on a build four versions old with everything looking healthy.
+		containerEl.createEl("p", {
+			text: `HubManager v${this.plugin.manifest.version} · built ${__BUILD_STAMP__}`,
+			cls: "setting-item-description",
+		});
+
+		containerEl.createEl("p", {
+			text: "This is the local half: it creates and versions hub items in the vault. Nothing here touches the network or your PDS.",
+			cls: "setting-item-description",
+		});
+
+		new Setting(containerEl).setName("Folders").setHeading();
+
+		this.folder("Hub root", "Everything else hangs off this. Also the fence, when scope is enforced.", "hubRoot");
+		this.folder("Hosted items", "Items whose text the hub holds.", "siteFolder");
+		this.folder("Archive", "Permanent snapshots of earlier versions.", "archiveFolder");
+		this.folder("Curated items", "Items that point at someone else's URL.", "curatedFolder");
+
+		new Setting(containerEl)
+			.setName("Enforce folder scope")
+			.setDesc("Refuse to act on files outside the hub root.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.enforceFolderScope).onChange(async (value) => {
+					this.plugin.settings.enforceFolderScope = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl).setName("Defaults for a new item").setHeading();
+
+		new Setting(containerEl)
+			.setName("Type")
+			.setDesc("What a curated item is created as. Changeable in the modal every time.")
+			.addDropdown((drop) => {
+				for (const [value, label] of Object.entries(HUB_TYPES)) drop.addOption(value, label);
+				drop.setValue(this.plugin.settings.defaultType).onChange(async (value) => {
+					this.plugin.settings.defaultType = value as HubType;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName("Visibility")
+			.setDesc("public or private. A string, not a switch — an audience identifier slots in here later.")
+			.addText((text) =>
+				text.setValue(this.plugin.settings.defaultVisibility).onChange(async (value) => {
+					this.plugin.settings.defaultVisibility = value.trim() || "public";
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		// `publish` is deliberately absent from this screen. Nothing is ever
+		// created cleared for release, and that is not a preference.
+		containerEl.createEl("p", {
+			text: "Nothing is ever created with publish: true. That is not a setting.",
+			cls: "setting-item-description",
+		});
+
+		new Setting(containerEl).setName("Tags").setHeading();
+
+		new Setting(containerEl)
+			.setName("Hub tag list")
+			.setDesc("The vocabulary the tag field reads. Not the reading queue's project tags — a different vocabulary in a different format.")
+			.addText((text) =>
+				text.setValue(this.plugin.settings.hubTagsPath).onChange(async (value) => {
+					this.plugin.settings.hubTagsPath = value.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("Allow new tags")
+			.setDesc('Let an unmatched string be created from the field, offered as "Create tag: …".')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.allowNewTags).onChange(async (value) => {
+					this.plugin.settings.allowNewTags = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl).setName("Behaviour").setHeading();
+
+		new Setting(containerEl)
+			.setName("Open a new item beside its source")
+			.setDesc("A vertical split, so the item and the note it came from sit side by side.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.openBeside).onChange(async (value) => {
+					this.plugin.settings.openBeside = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("Warn when a hosted item has no slug")
+			.setDesc("Without a slug the URL follows the filename, so renaming the note moves the page.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.warnOnMissingSlug).onChange(async (value) => {
+					this.plugin.settings.warnOnMissingSlug = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl).setName("Templates").setHeading();
+
+		containerEl.createEl("p", {
+			text: "Plain markdown with {{placeholders}} — not Templater templates. Leave blank for the built-in default.",
+			cls: "setting-item-description",
+		});
+
+		this.folder("Curated item template", "", "curatedTemplatePath");
+		this.folder("Hosted item template", "", "hostedTemplatePath");
+
+		new Setting(containerEl)
+			.setName("Debug logging")
+			.setDesc("Write detail to the developer console.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.debug).onChange(async (value) => {
+					this.plugin.settings.debug = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+	}
+
+	/** A plain text setting bound to one string field. */
+	private folder(
+		name: string,
+		desc: string,
+		key: "hubRoot" | "siteFolder" | "archiveFolder" | "curatedFolder" | "curatedTemplatePath" | "hostedTemplatePath",
+	): void {
+		new Setting(this.containerEl)
+			.setName(name)
+			.setDesc(desc)
+			.addText((text) =>
+				text.setValue(this.plugin.settings[key]).onChange(async (value) => {
+					this.plugin.settings[key] = value.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
+	}
+}

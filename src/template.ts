@@ -1,0 +1,142 @@
+/**
+ * Rendering a hub item's file.
+ *
+ * The field set is one spec with three renderings — a hand-authored template,
+ * this plugin, and the migration of old content — and three implementations of
+ * one schema drift apart. The mitigation is that the shape lives in a vault
+ * template where it can be read and changed without a rebuild, exactly as the
+ * reading-queue plugin does it. `{{placeholders}}`, not Templater syntax:
+ * Templater only runs when Obsidian inserts a template, and a plugin writing a
+ * file directly cannot use one without depending on it.
+ *
+ * A missing or unreadable template falls back to the built-in below, so a
+ * mistyped path degrades the note rather than losing the item.
+ */
+
+import { App, TFile, normalizePath } from "obsidian";
+
+/** Fields the template quotes, so they must survive inside a YAML scalar. */
+const QUOTED_FIELDS = ["title", "author", "site", "source_published", "description"];
+
+const CONTROL_CHARS = new RegExp(
+	"[" + String.fromCharCode(0) + "-" + String.fromCharCode(31) + String.fromCharCode(127) + "]",
+	"g",
+);
+
+/**
+ * A curated item: the hub points at someone else's URL.
+ *
+ * **No `slug`** — the hub does not host the text, so there is no page of its own
+ * to keep at a stable address. **No article body**, ever: the clipped text of a
+ * third party's article stays in the reading queue, and only metadata crosses.
+ * The body here is yours to write.
+ */
+export const DEFAULT_CURATED_TEMPLATE = [
+	"---",
+	'title: "{{title}}"',
+	"type: {{type}}",
+	"source: curated",
+	"visibility: {{visibility}}",
+	"publish: false",
+	"tags: {{tags}}",
+	'description: "{{description}}"',
+	"target_url: {{target_url}}",
+	'author: "{{author}}"',
+	'site: "{{site}}"',
+	'source_published: "{{source_published}}"',
+	"clipped: {{clipped}}",
+	"---",
+	"",
+	"# {{title}}",
+	"",
+	"[Original]({{target_url}})",
+	"",
+	"## Why this is here",
+	"",
+	"",
+].join("\n");
+
+/**
+ * A hosted item: the hub holds the text.
+ *
+ * `slug` is set at creation and never changes, because the URL must not. That is
+ * the whole reason this is a command rather than a folder template — a template
+ * cannot generate a slug from the title, and a hand-typed slug is a hand-typed
+ * mistake.
+ */
+export const DEFAULT_HOSTED_TEMPLATE = [
+	"---",
+	'title: "{{title}}"',
+	"type: {{type}}",
+	"source: hosted",
+	"visibility: {{visibility}}",
+	"publish: false",
+	"tags: {{tags}}",
+	'description: "{{description}}"',
+	"slug: {{slug}}",
+	"version: 1",
+	"---",
+	"",
+	"# {{title}}",
+	"",
+	"",
+].join("\n");
+
+/** Read a template from the vault, or fall back to the built-in one. */
+export async function loadTemplate(
+	app: App,
+	path: string,
+	fallback: string,
+): Promise<string> {
+	const trimmed = path.trim();
+	if (!trimmed) return fallback;
+
+	const file = app.vault.getAbstractFileByPath(normalizePath(trimmed));
+	if (!(file instanceof TFile)) return fallback;
+
+	try {
+		const text = await app.vault.read(file);
+		return text.trim() ? text : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+/**
+ * Substitute `{{name}}` placeholders in a single pass.
+ *
+ * One pass, not one replace per field, so a value that itself looks like a
+ * placeholder is never re-substituted. Frontmatter values are escaped for a
+ * double-quoted YAML scalar: a stray quote in the body is cosmetic, whereas
+ * frontmatter that fails to parse is invisible to Bases, to Dataview, and to
+ * anything that reads the item back.
+ */
+export function fillTemplate(template: string, fields: Record<string, string>): string {
+	return template.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => {
+		if (!(name in fields)) return whole;
+		return QUOTED_FIELDS.includes(name) ? escapeYaml(fields[name]) : fields[name];
+	});
+}
+
+/** Make a value safe inside a double-quoted YAML scalar. */
+export function escapeYaml(value: string): string {
+	return value
+		.replace(/\\/g, "\\\\")
+		.replace(/"/g, '\\"')
+		.replace(CONTROL_CHARS, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/**
+ * Tags as a YAML flow sequence.
+ *
+ * Quoted individually because a hub tag may contain spaces, commas or a colon —
+ * *social media*, *product/market fit* — and an unquoted flow sequence would
+ * silently mangle them.
+ */
+export function formatTags(tags: string[]): string {
+	const clean = tags.map((t) => t.trim()).filter(Boolean);
+	if (clean.length === 0) return "[]";
+	return `[${clean.map((t) => `"${escapeYaml(t)}"`).join(", ")}]`;
+}
