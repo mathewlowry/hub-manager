@@ -74,6 +74,21 @@ space, and a great many hub tags do. If the current note has tags of its own, th
 modal shows them for reference and never copies them; mapping one vocabulary onto
 the other is a judgement, and a wrong guess ships publicly.
 
+### In the file, as well as the modal
+
+The same vocabulary is offered while you edit `hub_tags` in the frontmatter
+itself. Start typing on a list item and the suggestions appear, ranked the same
+way.
+
+**It works on the YAML as text**, which means Source mode (Ctrl+E), or Live
+Preview with *Settings → Editor → Properties in document* set to **Source**. It
+does **not** work in the Properties panel: that is Obsidian's own widget, with no
+supported way for a plugin to add suggestions to it. Reaching into its internals
+would work until the next Obsidian release quietly changed them.
+
+The Properties panel is also where Obsidian's built-in tag validation lives,
+which is why `hub_tags` is not called `tags` — see above.
+
 Typing something the list does not contain offers **"Create tag: …"**. That label
 is the only guard, deliberately — it makes creating a tag a visible act rather
 than a side effect of pressing Enter, and a confirmation on every new tag would

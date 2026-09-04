@@ -20,19 +20,37 @@
  * Every one of these commands is invoked deliberately.
  */
 
-import { Plugin, TFile } from "obsidian";
+import { Plugin, TFile, normalizePath } from "obsidian";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
 import { HubManagerSettingTab } from "./settingsTab";
+import { HubTagSuggest } from "./tagSuggest";
 import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
 
 export default class HubManagerPlugin extends Plugin {
 	settings: HubManagerSettings = DEFAULT_SETTINGS;
+	private tagSuggest?: HubTagSuggest;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.addSettingTab(new HubManagerSettingTab(this.app, this));
+
+		// Type-ahead for `hub_tags` while editing the frontmatter as text. A hub
+		// item is edited far more often than it is created, and the modal's tag
+		// field is only there at creation.
+		this.tagSuggest = new HubTagSuggest(this.app, () => this.settings);
+		this.registerEditorSuggest(this.tagSuggest);
+
+		// The vocabulary is cached, so a change to the list file has to drop it —
+		// including this plugin's own append when a tag is created in the modal.
+		this.registerEvent(
+			this.app.vault.on("modify", (file) => {
+				if (file.path === normalizePath(this.settings.hubTagsPath)) {
+					this.tagSuggest?.invalidate();
+				}
+			}),
+		);
 
 		this.addCommand({
 			id: "hub-it",
