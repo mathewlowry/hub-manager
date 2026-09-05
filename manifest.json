@@ -1,7 +1,7 @@
 {
 	"id": "hub-manager",
 	"name": "HubManager",
-	"version": "0.7.0",
+	"version": "0.7.1",
 	"minAppVersion": "1.7.2",
 	"description": "Create, edit and version MyHub items in your vault: curated items from any note, hosted items you write yourself, cover images, and permanent versions.",
 	"author": "Mathew Lowry",

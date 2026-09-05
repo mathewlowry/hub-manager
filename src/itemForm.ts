@@ -264,6 +264,26 @@ export class ItemForm {
 			if (locked) text.inputEl.style.opacity = "0.6";
 		});
 
+		// **Generating a slug is always one click away, even where it does not
+		// generate itself.** On an existing item the slug must not follow the
+		// title — retitling a published post cannot be allowed to move it — but
+		// an item that has *no* slug then leaves you hand-typing the one field
+		// whose whole purpose is to not be hand-typed. A button, rather than
+		// auto-filling: it stays a deliberate act, so nothing is written into a
+		// file that had nothing there.
+		if (!locked) {
+			setting.addButton((button) =>
+				button
+					.setButtonText("From title")
+					.setTooltip("Generate a slug from the current title")
+					.onClick(() => {
+						this.slugEdited = true;
+						this.values.slug = slugify(this.values.title);
+						if (this.slugInput) this.slugInput.value = this.values.slug;
+					}),
+			);
+		}
+
 		if (locked) {
 			setting.addButton((button) =>
 				button.setButtonText("Unlock").onClick(() => {
@@ -298,11 +318,21 @@ export async function formVocabulary(app: App, settings: HubManagerSettings): Pr
 	return loadHubTags(app, settings.hubTagsPath);
 }
 
-/** Shared validation, so every command rejects the same things. */
+/**
+ * Shared validation, so every command rejects the same things.
+ *
+ * **A rejection names the fix.** "A slug is lower-case words joined by hyphens"
+ * states the rule and leaves you to apply it by hand, to a string you have
+ * probably just pasted from the title — so the message carries what that string
+ * should have been, and the modal has a button that writes it.
+ */
 export function validate(values: ItemFormValues, wantsSlug: boolean): string | null {
 	if (!values.title) return "the item needs a title";
 	if (wantsSlug && values.slug && !isSlug(values.slug)) {
-		return "a slug is lower-case words joined by hyphens";
+		const suggestion = slugify(values.slug) || slugify(values.title);
+		return suggestion
+			? `a slug is lower-case words joined by hyphens — try "${suggestion}", or press "From title"`
+			: 'a slug is lower-case words joined by hyphens — or press "From title"';
 	}
 	return null;
 }
