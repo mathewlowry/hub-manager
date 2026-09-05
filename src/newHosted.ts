@@ -9,122 +9,71 @@
  *
  * So the modal generates the slug, shows it, and lets you edit it. Visible and
  * changeable at the one moment when changing it is free.
+ *
+ * **The form is the edit modal's, with fewer rows** — creation is the subset;
+ * see `itemForm.ts`. The one thing this command supplies that the edit command
+ * must not is *defaults*: an unset Type here becomes the configured default,
+ * which is correct at creation and a silent overwrite on an existing file.
  */
 
 import { App, Modal, Notice, Setting } from "obsidian";
-import { HubTag, appendHubTag, loadHubTags } from "./hubTags";
+import { HubTag } from "./hubTags";
+import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
 import { ensureFolder, reveal, uniquePath } from "./paths";
-import { isSlug, slugify } from "./slug";
 import { DEFAULT_HOSTED_TEMPLATE, fillTemplate, formatTags, loadTemplate } from "./template";
-import { TagField } from "./tagField";
-import { HUB_TYPES, HubManagerSettings, HubType } from "./types";
+import { HubManagerSettings } from "./types";
 
 class NewHostedModal extends Modal {
-	private title = "";
-	private slug = "";
-	private type: HubType;
-	private description = "";
-	private tagField!: TagField;
-	private slugEdited = false;
-	private slugInput?: HTMLInputElement;
+	private form!: ItemForm;
 
 	constructor(
 		app: App,
 		private settings: HubManagerSettings,
 		private vocabulary: HubTag[],
-		private onSubmit: (result: {
-			title: string;
-			slug: string;
-			type: HubType;
-			description: string;
-			tags: string[];
-		}) => void,
+		private onSubmit: (values: ItemFormValues) => void,
 	) {
 		super(app);
-		this.type = "think";
 	}
 
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "New hosted item" });
 
-		new Setting(contentEl).setName("Title").addText((text) => {
-			text.onChange((value) => {
-				this.title = value;
-				// The slug tracks the title until you touch it, and then stops. An
-				// edited slug that silently reverts on the next keystroke is worse
-				// than no generator at all.
-				if (!this.slugEdited) {
-					this.slug = slugify(value);
-					if (this.slugInput) this.slugInput.value = this.slug;
-				}
-			});
-			text.inputEl.style.width = "100%";
-			window.setTimeout(() => text.inputEl.focus(), 0);
-		});
-
-		new Setting(contentEl)
-			.setName("Slug")
-			.setDesc("The item's address. Set now, because changing it later moves the page.")
-			.addText((text) => {
-				this.slugInput = text.inputEl;
-				text.setValue(this.slug).onChange((value) => {
-					this.slugEdited = true;
-					this.slug = value.trim();
-				});
-				text.inputEl.style.width = "100%";
-			});
-
-		new Setting(contentEl).setName("Type").addDropdown((drop) => {
-			for (const [value, label] of Object.entries(HUB_TYPES)) drop.addOption(value, label);
-			drop.setValue(this.type).onChange((value) => (this.type = value as HubType));
-		});
-
-		new Setting(contentEl)
-			.setName("Description")
-			.setDesc("One line, shown with the item. Optional.")
-			.addText((text) => {
-				text.onChange((value) => (this.description = value));
-				text.inputEl.style.width = "100%";
-			});
-
-		const tagSetting = new Setting(contentEl).setName("Hub tags");
-		tagSetting.settingEl.style.display = "block";
-		this.tagField = new TagField(
-			this.app,
-			tagSetting.controlEl,
-			() => this.vocabulary,
-			() => this.settings.allowNewTags,
-			(name) => {
-				void appendHubTag(this.app, this.settings.hubTagsPath, name);
-				this.vocabulary = [...this.vocabulary, { name, count: 0 }];
+		this.form = new ItemForm(this.app, contentEl, this.settings, this.vocabulary, {
+			fields: ["title", "slug", "type", "description", "tags", "coverImage"],
+			initial: {
+				...EMPTY_VALUES,
+				// Defaults belong to creation, and to creation only.
+				type: "think",
+				visibility: this.settings.defaultVisibility,
 			},
-		);
+			coverImageMode: "picker",
+			// No file yet, so the configured site folder does the ranking work the
+			// item's own folder will do once it exists.
+			coverContext: { folder: this.settings.siteFolder, file: null },
+			slugTracksTitle: true,
+			slugLocked: false,
+		});
 
 		new Setting(contentEl).addButton((button) =>
 			button
 				.setButtonText("Create")
 				.setCta()
 				.onClick(() => {
-					if (!this.title.trim()) {
-						new Notice("HubManager: the item needs a title");
+					const values = this.form.getValues();
+
+					const problem = validate(values, true);
+					if (problem) {
+						new Notice(`HubManager: ${problem}`);
 						return;
 					}
-					if (this.settings.warnOnMissingSlug && !this.slug) {
+
+					if (this.settings.warnOnMissingSlug && !values.slug) {
 						new Notice("HubManager: this item has no slug — its URL would follow its filename");
 					}
-					if (this.slug && !isSlug(this.slug)) {
-						new Notice("HubManager: a slug is lower-case words joined by hyphens");
-						return;
-					}
+
 					this.close();
-					this.onSubmit({
-						title: this.title.trim(),
-						slug: this.slug,
-						type: this.type,
-						description: this.description.trim(),
-						tags: this.tagField.getTags(),
-					});
+					this.onSubmit(values);
 				}),
 		);
 	}
@@ -135,32 +84,33 @@ class NewHostedModal extends Modal {
 }
 
 export async function newHostedItem(app: App, settings: HubManagerSettings): Promise<void> {
-	const vocabulary = await loadHubTags(app, settings.hubTagsPath);
+	const vocabulary = await formVocabulary(app, settings);
 
-	new NewHostedModal(app, settings, vocabulary, (result) => {
-		void create(app, settings, result);
+	new NewHostedModal(app, settings, vocabulary, (values) => {
+		void create(app, settings, values);
 	}).open();
 }
 
 async function create(
 	app: App,
 	settings: HubManagerSettings,
-	result: { title: string; slug: string; type: HubType; description: string; tags: string[] },
+	values: ItemFormValues,
 ): Promise<void> {
 	try {
 		await ensureFolder(app, settings.siteFolder);
 
 		const template = await loadTemplate(app, settings.hostedTemplatePath, DEFAULT_HOSTED_TEMPLATE);
 		const body = fillTemplate(template, {
-			title: result.title,
-			type: result.type,
-			visibility: settings.defaultVisibility,
-			tags: formatTags(result.tags),
-			description: result.description,
-			slug: result.slug,
+			title: values.title,
+			type: values.type,
+			visibility: values.visibility,
+			tags: formatTags(values.tags),
+			description: values.description,
+			slug: values.slug,
+			coverImage: values.coverImage,
 		});
 
-		const path = uniquePath(app, settings.siteFolder, result.title);
+		const path = uniquePath(app, settings.siteFolder, values.title);
 		const file = await app.vault.create(path, body);
 
 		// No source note to sit beside, so this always opens as a normal tab —

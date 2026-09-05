@@ -20,11 +20,11 @@
  */
 
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
-import { HubTag, appendHubTag, loadHubTags } from "./hubTags";
+import { HubTag } from "./hubTags";
+import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
 import { ensureFolder, isInside, reveal, today, uniquePath } from "./paths";
 import { DEFAULT_CURATED_TEMPLATE, fillTemplate, formatTags, loadTemplate } from "./template";
-import { TagField } from "./tagField";
-import { EMPTY_SOURCE, HUB_TYPES, HubManagerSettings, HubType, SourceFields } from "./types";
+import { EMPTY_SOURCE, HubManagerSettings, SourceFields } from "./types";
 
 /**
  * Pull what a note offers.
@@ -61,58 +61,40 @@ export function readSourceFields(app: App, file: TFile | null): SourceFields {
 }
 
 class HubItModal extends Modal {
-	private title: string;
-	private type: HubType;
-	private description = "";
-	private tagField!: TagField;
+	private form!: ItemForm;
 
 	constructor(
 		app: App,
 		private settings: HubManagerSettings,
 		private source: SourceFields,
 		private vocabulary: HubTag[],
-		private onSubmit: (result: { title: string; type: HubType; description: string; tags: string[] }) => void,
+		private onSubmit: (values: ItemFormValues) => void,
 	) {
 		super(app);
-		this.title = source.title;
-		this.type = settings.defaultType;
 	}
 
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Hub it" });
 
-		new Setting(contentEl).setName("Title").addText((text) => {
-			text.setValue(this.title).onChange((value) => (this.title = value));
-			text.inputEl.style.width = "100%";
-			window.setTimeout(() => text.inputEl.select(), 0);
-		});
-
-		new Setting(contentEl).setName("Type").addDropdown((drop) => {
-			for (const [value, label] of Object.entries(HUB_TYPES)) drop.addOption(value, label);
-			drop.setValue(this.type).onChange((value) => (this.type = value as HubType));
-		});
-
-		new Setting(contentEl)
-			.setName("Description")
-			.setDesc("One line, shown with the item. Optional.")
-			.addText((text) => {
-				text.onChange((value) => (this.description = value));
-				text.inputEl.style.width = "100%";
-			});
-
-		const tagSetting = new Setting(contentEl).setName("Hub tags");
-		tagSetting.settingEl.style.display = "block";
-		this.tagField = new TagField(
-			this.app,
-			tagSetting.controlEl,
-			() => this.vocabulary,
-			() => this.settings.allowNewTags,
-			(name) => {
-				void appendHubTag(this.app, this.settings.hubTagsPath, name);
-				this.vocabulary = [...this.vocabulary, { name, count: 0 }];
+		// Four rows of the edit modal's form. The target metadata this command
+		// carries across — URL, author, site, date, cover image — is not shown
+		// here: it comes from the source note rather than from you, and "Edit hub
+		// item" is where it is corrected once the item exists.
+		this.form = new ItemForm(this.app, contentEl, this.settings, this.vocabulary, {
+			fields: ["title", "type", "description", "tags"],
+			initial: {
+				...EMPTY_VALUES,
+				title: this.source.title,
+				// A default, and defaults belong to creation.
+				type: this.settings.defaultType,
+				visibility: this.settings.defaultVisibility,
 			},
-		);
+			coverImageMode: "url",
+			coverContext: { folder: this.settings.curatedFolder, file: null },
+			slugTracksTitle: false,
+			slugLocked: false,
+		});
 
 		// The source note's own tags are shown and never applied. They are the
 		// vault's project tags — filing, not topic labels — and copying them into
@@ -138,17 +120,16 @@ class HubItModal extends Modal {
 				.setButtonText("Create")
 				.setCta()
 				.onClick(() => {
-					if (!this.title.trim()) {
-						new Notice("HubManager: the item needs a title");
+					const values = this.form.getValues();
+
+					const problem = validate(values, false);
+					if (problem) {
+						new Notice(`HubManager: ${problem}`);
 						return;
 					}
+
 					this.close();
-					this.onSubmit({
-						title: this.title.trim(),
-						type: this.type,
-						description: this.description.trim(),
-						tags: this.tagField.getTags(),
-					});
+					this.onSubmit(values);
 				}),
 		);
 	}
@@ -169,10 +150,10 @@ export async function hubIt(
 ): Promise<void> {
 	const active = target ?? app.workspace.getActiveFile();
 	const source = readSourceFields(app, active);
-	const vocabulary = await loadHubTags(app, settings.hubTagsPath);
+	const vocabulary = await formVocabulary(app, settings);
 
-	new HubItModal(app, settings, source, vocabulary, (result) => {
-		void createCuratedItem(app, settings, source, result, active);
+	new HubItModal(app, settings, source, vocabulary, (values) => {
+		void createCuratedItem(app, settings, source, values, active);
 	}).open();
 }
 
@@ -180,7 +161,7 @@ async function createCuratedItem(
 	app: App,
 	settings: HubManagerSettings,
 	source: SourceFields,
-	result: { title: string; type: HubType; description: string; tags: string[] },
+	values: ItemFormValues,
 	sourceFile: TFile | null,
 ): Promise<void> {
 	try {
@@ -193,11 +174,11 @@ async function createCuratedItem(
 		);
 
 		const body = fillTemplate(template, {
-			title: result.title,
-			type: result.type,
-			visibility: settings.defaultVisibility,
-			tags: formatTags(result.tags),
-			description: result.description,
+			title: values.title,
+			type: values.type,
+			visibility: values.visibility,
+			tags: formatTags(values.tags),
+			description: values.description,
 			target_url: source.targetUrl,
 			author: source.author,
 			site: source.site,
@@ -209,7 +190,7 @@ async function createCuratedItem(
 			coverImage: source.coverImage,
 		});
 
-		const path = uniquePath(app, settings.curatedFolder, result.title);
+		const path = uniquePath(app, settings.curatedFolder, values.title);
 		const file = await app.vault.create(path, body);
 
 		// Beside the note it came from, so the new item's metadata can be checked
@@ -220,7 +201,7 @@ async function createCuratedItem(
 		new Notice(`HubManager: created ${file.basename}`);
 
 		if (settings.debug) {
-			console.log("[hub-manager] curated item created", { path, source, result });
+			console.log("[hub-manager] curated item created", { path, source, values });
 		}
 	} catch (error) {
 		console.error("[hub-manager] could not create the curated item", error);

@@ -66,6 +66,12 @@ export const DEFAULT_CURATED_TEMPLATE = [
  * the whole reason this is a command rather than a folder template — a template
  * cannot generate a slug from the title, and a hand-typed slug is a hand-typed
  * mistake.
+ *
+ * **`coverImage` here is a vault path, and in the curated template it is a URL.**
+ * One key, two types, following `source`: a hosted item's picture is the
+ * author's own and the record wants a blob uploaded from a vault image, while a
+ * curated item points at a picture belonging to whoever published the resource.
+ * See the field set, invariant 7.
  */
 export const DEFAULT_HOSTED_TEMPLATE = [
 	"---",
@@ -77,6 +83,7 @@ export const DEFAULT_HOSTED_TEMPLATE = [
 	"hub_tags: {{tags}}",
 	'description: "{{description}}"',
 	"slug: {{slug}}",
+	"coverImage: {{coverImage}}",
 	"version: 1",
 	"---",
 	"",

@@ -20,7 +20,7 @@ offers you the wrong thing.
 | **Hub it** | A note is worth keeping on the hub | Creates a curated item in `hub/curated/` |
 | **New hosted item** | You are about to write something yourself | Creates an empty item in `hub/site/`, with a slug |
 | **Create new version** | A published hosted item needs a substantive revision | Archives the current text, and bumps the live file to the next version |
-| **Edit hub tags** | An existing item needs different tags | Opens the tag field on the current item and writes it back |
+| **Edit hub item (tags, image, metadata)** | An existing item needs anything changed | Opens the full form on the current item and writes the frontmatter back |
 
 No ribbon icons, no status bar, nothing automatic, and no default hotkeys. Every
 command is invoked deliberately.
@@ -77,11 +77,10 @@ the other is a judgement, and a wrong guess ships publicly.
 
 ### Tags on an item that already exists
 
-**Command palette → "Edit hub tags"**, on any note inside the hub root. It opens
-the same field, pre-filled with the tags the item already carries, and writes
-them back. This is the one to reach for day to day: it works in Live Preview, in
-Source mode and in Reading view, and leaves the properties table exactly as
-Obsidian renders it.
+**Command palette → "Edit hub item"**, on any note inside the hub root. The tag
+field is one row of it, pre-filled with the tags the item already carries. This
+is the one to reach for day to day: it works in Live Preview, in Source mode and
+in Reading view, and leaves the properties table exactly as Obsidian renders it.
 
 There is also type-ahead **in the YAML itself**, on `hub_tags` list items — but
 it comes with a condition worth knowing before you rely on it. It needs the
@@ -111,6 +110,58 @@ hand-typed mistake in the one field whose job is to stay correct forever.
 So the modal generates the slug, shows it, and lets you edit it — visible and
 changeable at the one moment when changing it is free. It tracks the title until
 you touch it, and then stops.
+
+It is the same form as "Edit hub item", with fewer rows: creation is the subset.
+
+## Edit hub item
+
+**One command for everything an existing item carries** — its title, Type,
+visibility, description, tags, cover image, and on a curated item the metadata
+about the original. An item is edited far more often than it is created, and a
+command per field is a palette full of things to remember.
+
+It shows what the item's shape allows. A **curated** item gets the target
+metadata and a cover-image *URL*; a **hosted** item gets its slug and a cover
+image *picker*. A file with no `source` field gets only the fields common to
+both, and says so rather than guessing.
+
+**It writes frontmatter and nothing else.** Not the body — so if you change the
+title, the `#` heading in the note keeps whatever it says. Not the keys the form
+did not show: `publish`, `rkey`, `myhub_rkey`, `published_at` and the versioning
+fields are never touched. The gate stays a deliberate act, the rkeys belong to
+the plugin, and versions belong to "Create new version".
+
+**A save is never a surprise.** A field you fill in is written. A field left
+empty that the item never had is not added. A field you actually *clear* — it
+held something, and now does not — has its key removed. Opening the form and
+pressing Save with nothing changed changes nothing.
+
+**A published item's slug is shown locked**, with an unlock button beside it,
+because by then the slug is a live address and changing it moves the page. The
+signal is `rkey`: the plugin writes it on the first publish. One click opens the
+field — it stops the accident, not the intention — and the lock can be turned
+off in settings.
+
+### The cover image
+
+`coverImage` holds **a vault path on a hosted item and a URL on a curated one**,
+and that is not a preference. A curated item points at a picture belonging to
+whoever published the resource, and never copies it. A hosted item's picture is
+yours, there is no remote URL to point at, and the record it will be published
+into wants an uploaded image rather than a link.
+
+So on a hosted item the field comes with a picker, which offers, in order:
+
+1. images **already embedded in this note's body** — usually the one that should
+   lead the post;
+2. everything in **the item's own folder**, most recently modified first;
+3. the rest of the vault.
+
+Typing searches all three. That third rung matters more than it looks: an image
+dragged in before *Settings → Files and links → Default location for new
+attachments* is set to "Same folder as current file" is sitting in your vault
+root, and a folder scan alone would never show it. The text box is always
+editable too, for pasting a path or a URL.
 
 ## Create new version
 
@@ -147,6 +198,7 @@ written yet, because the hub's item URL pattern is still an open question.
 | Allow new tags | on | The "Create tag:" label is the guard |
 | Open beside source | on | Vertical split |
 | Warn on missing slug | on | Without a slug the URL follows the filename |
+| Lock the slug once published | on | Read-only with an unlock button; changing a published slug moves the page |
 | Templates | *(built-in)* | Plain markdown with `{{placeholders}}` — **not** Templater templates |
 | Debug logging | off | Detail to the developer console |
 

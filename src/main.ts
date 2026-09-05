@@ -21,7 +21,7 @@
  */
 
 import { Plugin, TFile, normalizePath } from "obsidian";
-import { canEditHubTags, editHubTags } from "./editTags";
+import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
@@ -63,16 +63,23 @@ export default class HubManagerPlugin extends Plugin {
 			},
 		});
 
-		// Tags on an item that already exists. The creation modal is gone by then,
-		// and type-ahead in the YAML needs the frontmatter rendered as text — which
-		// is a permanent setting, not something Ctrl+E toggles. This works whatever
-		// the properties display is set to.
+		// Everything an existing item carries, in one command — because an item is
+		// edited far more often than it is created, and a command per field is a
+		// palette full of things to remember. The creation modal is gone by the
+		// time you want any of this, and type-ahead in the YAML needs the
+		// frontmatter rendered as text, which is a permanent vault-wide setting
+		// rather than something Ctrl+E toggles. This works whatever the properties
+		// display is set to.
+		//
+		// **The name keeps the word "tags"**, which is the term the command was
+		// found by when it was "Edit hub tags". Renaming a command you reach for
+		// daily should not cost you the search that finds it.
 		this.addCommand({
-			id: "edit-hub-tags",
-			name: "Edit hub tags",
+			id: "edit-hub-item",
+			name: "Edit hub item (tags, image, metadata)",
 			checkCallback: (checking) => {
-				if (!canEditHubTags(this.app, this.settings)) return false;
-				if (!checking) void editHubTags(this.app, this.settings);
+				if (!canEditHubItem(this.app, this.settings)) return false;
+				if (!checking) void editHubItem(this.app, this.settings);
 				return true;
 			},
 		});

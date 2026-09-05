@@ -67,6 +67,18 @@ export interface HubManagerSettings {
 	/** Warn when a hosted item is created or versioned without a slug. */
 	warnOnMissingSlug: boolean;
 
+	/**
+	 * Show a published item's slug read-only, with an unlock.
+	 *
+	 * On by default. Editing a slug before publication is free; afterwards it
+	 * moves a live page and breaks every link to it. `rkey` is the signal — the
+	 * plugin writes it on the first publish, so its presence is the only
+	 * reliable proof that a record exists. This is not a lock against a
+	 * determined hand: one click opens it, which is the point. It stops the
+	 * accident, not the intention.
+	 */
+	lockSlugAfterPublish: boolean;
+
 	/** Vault path of the note template for curated items. Blank = built-in. */
 	curatedTemplatePath: string;
 	/** Vault path of the note template for hosted items. Blank = built-in. */
@@ -91,6 +103,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 
 	openBeside: true,
 	warnOnMissingSlug: true,
+	lockSlugAfterPublish: true,
 
 	curatedTemplatePath: "",
 	hostedTemplatePath: "",

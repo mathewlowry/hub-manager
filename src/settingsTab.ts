@@ -120,6 +120,18 @@ export class HubManagerSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("Lock the slug once an item is published")
+			.setDesc(
+				"A published item's slug is its live address, so changing it moves the page. Shown read-only with an unlock button: it stops the accident, not the intention.",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.lockSlugAfterPublish).onChange(async (value) => {
+					this.plugin.settings.lockSlugAfterPublish = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
 		new Setting(containerEl).setName("Templates").setHeading();
 
 		containerEl.createEl("p", {
