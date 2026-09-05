@@ -170,6 +170,12 @@ empty that the item never had is not added. A field you actually *clear* — it
 held something, and now does not — has its key removed. Opening the form and
 pressing Save with nothing changed changes nothing.
 
+**"From title" fills the slug** from the item's current title, whenever the
+field is editable. It is a button rather than automatic: on an existing item the
+slug must *not* follow the title, since retitling a published post cannot be
+allowed to move it — but an item that has no slug should not leave you typing
+kebab-case by hand.
+
 **A published item's slug is shown locked**, with an unlock button beside it,
 because by then the slug is a live address and changing it moves the page. The
 signal is `rkey`: the plugin writes it on the first publish. One click opens the
