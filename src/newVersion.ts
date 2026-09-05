@@ -40,10 +40,32 @@ export function readItemFacts(app: App, file: TFile): ItemFacts {
 		slug: typeof fm.slug === "string" ? fm.slug : "",
 		version: Number.isFinite(version) && version > 0 ? Math.floor(version) : 1,
 		permanent: fm.permanent === true,
-		// "Published" means a record exists, and the rkey is the only proof of
-		// that. `publish: true` says cleared to go, not gone.
-		published: typeof fm.rkey === "string" || typeof fm.myhub_rkey === "string",
+		// "Published" means **this has been out in the world**. Not `publish:
+		// true`, which says cleared to go rather than gone.
+		//
+		// The rkeys were the entire test until 2026-09-05, and that would have
+		// been wrong in production rather than merely inconvenient in testing: a
+		// **migrated item is live on the hub today and has no rkey**, never having
+		// been pushed to a PDS. The command would have hidden itself on exactly
+		// the items with the most to protect — years-old posts carrying inbound
+		// links. `published_at` covers them, and a migration fills it naturally.
+		published:
+			typeof fm.rkey === "string" ||
+			typeof fm.myhub_rkey === "string" ||
+			hasValue(fm.published_at),
 	};
+}
+
+/**
+ * True when a frontmatter value is actually there.
+ *
+ * `published_at` is a timestamp, and how it arrives depends on how it was
+ * written — Obsidian's date property, a quoted string, or the plugin's own
+ * write-back. Anything non-empty means the same thing here.
+ */
+function hasValue(value: unknown): boolean {
+	if (value instanceof Date) return true;
+	return typeof value === "string" ? value.trim() !== "" : value != null && value !== false;
 }
 
 /**
@@ -53,6 +75,11 @@ export function readItemFacts(app: App, file: TFile): ItemFacts {
  * permanent snapshot is by definition never edited again. An unpublished item
  * needs no snapshot either: there is no live version to protect, so editing in
  * place is the whole story.
+ *
+ * **"Published" here means live somewhere, by any route** — see `readItemFacts`.
+ * A consequence worth knowing: with no publisher yet, the only way to see this
+ * command is on an item that carries `published_at`, which is exactly what a
+ * migrated post has.
  */
 export function canCreateVersion(app: App, settings: HubManagerSettings): boolean {
 	const file = app.workspace.getActiveFile();

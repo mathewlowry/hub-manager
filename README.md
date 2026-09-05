@@ -208,6 +208,16 @@ editable too, for pasting a path or a URL.
 For a **hosted, published** item only — curated items are not versioned, and a
 permanent snapshot is never edited again.
 
+**"Published" means out in the world by any route**: an `rkey` or `myhub_rkey`
+from this toolchain, *or* a `published_at` date. That last one matters for
+content migrated from an existing hub — live for years, never pushed to a PDS,
+and so carrying no rkey at all. Those are the items with the most inbound links
+to protect, and a stricter test would hide this command on exactly them.
+
+If the command is not in the palette, that is why: an item nothing has published
+does not need a snapshot, because there is no live version to protect. Edit it in
+place.
+
 It writes a snapshot of the current text into `hub/site/archive/`, marked
 `permanent: true` with its own slug, and bumps the live file to the next version.
 

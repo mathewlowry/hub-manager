@@ -1,6 +1,6 @@
 {
 	"name": "hub-manager",
-	"version": "0.7.1",
+	"version": "0.7.2",
 	"description": "Manage MyHub items in Obsidian: create curated and hosted hub items, and version them.",
 	"main": "main.js",
 	"type": "module",
