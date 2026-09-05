@@ -23,6 +23,7 @@ import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { HubTag } from "./hubTags";
 import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
 import { ensureFolder, isInside, reveal, today, uniquePath } from "./paths";
+import { slugify } from "./slug";
 import { DEFAULT_CURATED_TEMPLATE, fillTemplate, formatTags, loadTemplate } from "./template";
 import { EMPTY_SOURCE, HubManagerSettings, SourceFields } from "./types";
 
@@ -82,17 +83,20 @@ class HubItModal extends Modal {
 		// here: it comes from the source note rather than from you, and "Edit hub
 		// item" is where it is corrected once the item exists.
 		this.form = new ItemForm(this.app, contentEl, this.settings, this.vocabulary, {
-			fields: ["title", "type", "description", "tags"],
+			fields: ["title", "slug", "type", "description", "tags"],
 			initial: {
 				...EMPTY_VALUES,
 				title: this.source.title,
+				// Generated from the title the note arrived with, then tracking it
+				// until you touch the field — same as "New hosted item".
+				slug: slugify(this.source.title),
 				// A default, and defaults belong to creation.
 				type: this.settings.defaultType,
 				visibility: this.settings.defaultVisibility,
 			},
 			coverImageMode: "url",
 			coverContext: { folder: this.settings.curatedFolder, file: null },
-			slugTracksTitle: false,
+			slugTracksTitle: true,
 			slugLocked: false,
 		});
 
@@ -122,10 +126,14 @@ class HubItModal extends Modal {
 				.onClick(() => {
 					const values = this.form.getValues();
 
-					const problem = validate(values, false);
+					const problem = validate(values, true);
 					if (problem) {
 						new Notice(`HubManager: ${problem}`);
 						return;
+					}
+
+					if (this.settings.warnOnMissingSlug && !values.slug) {
+						new Notice("HubManager: this item has no slug — its hub URL would follow its title");
 					}
 
 					this.close();
@@ -179,6 +187,9 @@ async function createCuratedItem(
 			visibility: values.visibility,
 			tags: formatTags(values.tags),
 			description: values.description,
+			// The item's address on the hub — `/items/<slug>`. Not a
+			// `site.standard.document` path: a curated item never becomes one.
+			slug: values.slug,
 			target_url: source.targetUrl,
 			author: source.author,
 			site: source.site,

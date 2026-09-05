@@ -111,8 +111,8 @@ export class HubManagerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Warn when a hosted item has no slug")
-			.setDesc("Without a slug the URL follows the filename, so renaming the note moves the page.")
+			.setName("Warn when an item has no slug")
+			.setDesc("Without a slug the item's hub URL follows its title, so retitling it moves the page.")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.warnOnMissingSlug).onChange(async (value) => {
 					this.plugin.settings.warnOnMissingSlug = value;

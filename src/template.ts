@@ -26,8 +26,17 @@ const CONTROL_CHARS = new RegExp(
 /**
  * A curated item: the hub points at someone else's URL.
  *
- * **No `slug`** — the hub does not host the text, so there is no page of its own
- * to keep at a stable address. **No article body**, ever: the clipped text of a
+ * **It carries a `slug`, and that was a correction** *(2026-09-05)*. The first
+ * version had none, reasoning that the hub does not host the text so there is no
+ * page to keep at a stable address. That conflated two URLs: the hub does not
+ * host a curated item's *text*, but it does host a *page* for it, at
+ * `/items/<slug>` like every other item. Without a slug that address is derived
+ * from the title, so editing the title moves a live page — the exact failure a
+ * slug prevents for hosted items. What a curated item still never has is a
+ * `site` + `path` on standard.site; that is the other URL, and the one `slug`
+ * was originally introduced for.
+ *
+ * **No article body**, ever: the clipped text of a
  * third party's article stays in the reading queue, and only metadata crosses.
  * **The body is empty apart from the heading, and that is the second draft.** The
  * first put an `[Original](…)` link and a `## Why this is here` prompt in it.
@@ -46,6 +55,7 @@ export const DEFAULT_CURATED_TEMPLATE = [
 	"publish: false",
 	"hub_tags: {{tags}}",
 	'description: "{{description}}"',
+	"slug: {{slug}}",
 	"target_url: {{target_url}}",
 	'author: "{{author}}"',
 	'site: "{{site}}"',

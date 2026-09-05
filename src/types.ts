@@ -64,7 +64,7 @@ export interface HubManagerSettings {
 	 */
 	openBeside: boolean;
 
-	/** Warn when a hosted item is created or versioned without a slug. */
+	/** Warn when an item is created or versioned without a slug. */
 	warnOnMissingSlug: boolean;
 
 	/**

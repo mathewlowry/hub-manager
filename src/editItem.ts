@@ -113,13 +113,20 @@ function fieldsFor(source: string): FieldName[] {
 	const common: FieldName[] = ["title", "type", "visibility", "description", "tags"];
 
 	// Curated: the target metadata, and `coverImage` as a URL — someone else's
-	// picture, pointed at and never copied. No slug: the hub does not host it.
+	// picture, pointed at and never copied.
+	//
+	// **It has a slug too** *(2026-09-05)*. A curated item never becomes a
+	// `site.standard.document`, which is what `slug` was first introduced for —
+	// but it does have a page on the hub at `/items/<slug>` like everything else,
+	// and without a slug that address follows the title and moves when the title
+	// is edited.
 	if (source === "curated") {
-		return [...common, "targetUrl", "author", "site", "sourcePublished", "coverImage"];
+		return [...common, "slug", "targetUrl", "author", "site", "sourcePublished", "coverImage"];
 	}
 
-	// Hosted: the slug is the address, and the cover image is a vault file the
-	// publisher uploads as a blob.
+	// Hosted: the slug is the address twice over — the hub page and the
+	// standard.site path — and the cover image is a vault file the publisher
+	// uploads as a blob.
 	if (source === "hosted") return [...common, "slug", "coverImage"];
 
 	// No `source`, so neither shape's fields can be offered honestly.
