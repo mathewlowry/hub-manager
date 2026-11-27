@@ -25,6 +25,7 @@ import { folderOf } from "./coverImage";
 import { EMPTY_VALUES, ItemForm, ItemFormValues, FieldName, formVocabulary, validate } from "./itemForm";
 import { HubTag } from "./hubTags";
 import { isInside } from "./paths";
+import { bodyImagesOf, findSourceNote, imageCandidates } from "./sourceImages";
 import { HubManagerSettings, HubType } from "./types";
 
 /** Frontmatter key for each form field. The form knows nothing about YAML. */
@@ -142,6 +143,8 @@ class EditItemModal extends Modal {
 		private vocabulary: HubTag[],
 		private file: TFile,
 		private state: ItemState,
+		/** Curated only: the source page's images, for the grid. */
+		private candidates: string[],
 		private onSubmit: (values: ItemFormValues, slugEditable: boolean) => void,
 	) {
 		super(app);
@@ -158,6 +161,7 @@ class EditItemModal extends Modal {
 			initial: this.state.values,
 			coverImageMode: this.state.source === "hosted" ? "picker" : "url",
 			coverContext: { folder: folderOf(this.file, this.settings.siteFolder), file: this.file },
+			coverCandidates: this.candidates,
 			// Never on an existing item: the slug is an address that happens to
 			// resemble the title, not something derived from it. Retitling a
 			// published post must not move it.
@@ -215,7 +219,21 @@ export async function editHubItem(app: App, settings: HubManagerSettings): Promi
 	const state = readItemState(app, file, settings);
 	const vocabulary = await formVocabulary(app, settings);
 
-	new EditItemModal(app, settings, vocabulary, file, state, (values, slugEditable) => {
+	// A curated item doesn't record its source note, so it is found by URL.
+	// No source note, or the grid switched off: the URL box alone, as before.
+	let candidates: string[] = [];
+	if (settings.showImageGrid && state.source === "curated") {
+		const url = state.values.targetUrl;
+		const sourceNote = findSourceNote(app, url, settings.hubRoot);
+		if (sourceNote) {
+			const fm = app.metadataCache.getFileCache(sourceNote)?.frontmatter;
+			const sourceCover = typeof fm?.coverImage === "string" ? fm.coverImage : "";
+			const body = await bodyImagesOf(app, sourceNote, url);
+			candidates = imageCandidates(state.values.coverImage, [sourceCover, ...body], url);
+		}
+	}
+
+	new EditItemModal(app, settings, vocabulary, file, state, candidates, (values, slugEditable) => {
 		void write(app, file, state, values, slugEditable);
 	}).open();
 }

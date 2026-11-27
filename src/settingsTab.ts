@@ -132,6 +132,18 @@ export class HubManagerSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("Image grid for curated items")
+			.setDesc(
+				"When the source page has two or more images, show them as thumbnails in Hub it and Edit hub item, so you can choose the main image. The thumbnails are loaded from their sites; turn this off and nothing is.",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showImageGrid).onChange(async (value) => {
+					this.plugin.settings.showImageGrid = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
 		new Setting(containerEl).setName("Templates").setHeading();
 
 		containerEl.createEl("p", {

@@ -24,6 +24,7 @@ import { HubTag } from "./hubTags";
 import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
 import { ensureFolder, isInside, reveal, today, uniquePath } from "./paths";
 import { slugify } from "./slug";
+import { bodyImagesOf, imageCandidates } from "./sourceImages";
 import { DEFAULT_CURATED_TEMPLATE, fillTemplate, formatTags, loadTemplate } from "./template";
 import { EMPTY_SOURCE, HubManagerSettings, SourceFields } from "./types";
 
@@ -69,6 +70,8 @@ class HubItModal extends Modal {
 		private settings: HubManagerSettings,
 		private source: SourceFields,
 		private vocabulary: HubTag[],
+		/** The source page's images; a grid row appears when there are 2 or more. */
+		private candidates: string[],
 		private onSubmit: (values: ItemFormValues) => void,
 	) {
 		super(app);
@@ -78,12 +81,18 @@ class HubItModal extends Modal {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Hub it" });
 
+		// The main image is chosen here only when there is a choice to make.
+		// With one image or none, it crosses from the source note as before.
+		const withGrid = this.settings.showImageGrid && this.candidates.length >= 2;
+
 		// Four rows of the edit modal's form. The target metadata this command
 		// carries across — URL, author, site, date, cover image — is not shown
 		// here: it comes from the source note rather than from you, and "Edit hub
 		// item" is where it is corrected once the item exists.
 		this.form = new ItemForm(this.app, contentEl, this.settings, this.vocabulary, {
-			fields: ["title", "slug", "type", "description", "tags"],
+			fields: withGrid
+				? ["title", "slug", "type", "description", "tags", "coverImage"]
+				: ["title", "slug", "type", "description", "tags"],
 			initial: {
 				...EMPTY_VALUES,
 				title: this.source.title,
@@ -93,8 +102,11 @@ class HubItModal extends Modal {
 				// A default, and defaults belong to creation.
 				type: this.settings.defaultType,
 				visibility: this.settings.defaultVisibility,
+				// What the item gets unless the grid changes it.
+				coverImage: this.source.coverImage,
 			},
 			coverImageMode: "url",
+			coverCandidates: this.candidates,
 			coverContext: { folder: this.settings.curatedFolder, file: null },
 			slugTracksTitle: true,
 			slugLocked: false,
@@ -159,8 +171,11 @@ export async function hubIt(
 	const active = target ?? app.workspace.getActiveFile();
 	const source = readSourceFields(app, active);
 	const vocabulary = await formVocabulary(app, settings);
+	const candidates = settings.showImageGrid
+		? imageCandidates(source.coverImage, await bodyImagesOf(app, active, source.targetUrl), source.targetUrl)
+		: [];
 
-	new HubItModal(app, settings, source, vocabulary, (values) => {
+	new HubItModal(app, settings, source, vocabulary, candidates, (values) => {
 		void createCuratedItem(app, settings, source, values, active);
 	}).open();
 }
@@ -198,7 +213,9 @@ async function createCuratedItem(
 			// the item is the same resource, and the queue note already knows when
 			// it arrived. Only a hub item with no source falls back to today.
 			clipped: source.clipped || today(),
-			coverImage: source.coverImage,
+			// The grid's choice when it was shown; otherwise the source's, carried
+			// through the form's initial values unchanged.
+			coverImage: values.coverImage,
 		});
 
 		const path = uniquePath(app, settings.curatedFolder, values.title);

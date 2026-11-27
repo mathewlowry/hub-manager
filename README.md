@@ -52,6 +52,16 @@ type into it is the whole of your take on the resource — no `[Original]` link
 repeating a field the item already carries, and no prompt heading competing with
 your own first line.
 
+**Choosing the main image** *(0.8.0)*. When the source note offers two or more
+images — its `coverImage` plus any images in its body — Hub it adds a *Cover
+image* row with a grid of thumbnails, the current one selected. Click one to
+make it the main image; click it again for none. With one image or none there
+is no grid, and the note's `coverImage` crosses as before. Only the images'
+addresses are read from the body; the body itself still never travels.
+
+The thumbnails are loaded from their sites — the one place this plugin contacts
+the network. Turn the grid off in settings and nothing is loaded.
+
 The new item opens **beside the note it came from**, so its metadata can be
 checked against the source without switching panes. Turn that off in settings.
 
@@ -197,6 +207,12 @@ So on a hosted item the field comes with a picker, which offers, in order:
 2. everything in **the item's own folder**, most recently modified first;
 3. the rest of the vault.
 
+On a **curated** item the field is a URL box, plus the same thumbnail grid as
+Hub it *(0.8.0)*. A curated item doesn't record which note it came from, so
+the grid is built from the note outside the hub whose `target_url` matches
+the item's (the most recently modified, if it was clipped twice). No such note,
+or fewer than two images: just the URL box.
+
 Typing searches all three. That third rung matters more than it looks: an image
 dragged in before *Settings → Files and links → Default location for new
 attachments* is set to "Same folder as current file" is sitting in your vault
@@ -249,6 +265,7 @@ written yet, because the hub's item URL pattern is still an open question.
 | Open beside source | on | Vertical split |
 | Warn on missing slug | on | Without a slug an item’s hub URL follows its title, so retitling moves the page |
 | Lock the slug once published | on | Read-only with an unlock button; changing a published slug moves the page |
+| Image grid for curated items | on | Thumbnails of the source page's images in Hub it and Edit hub item; off means none are loaded from the network |
 | Templates | *(built-in)* | Plain markdown with `{{placeholders}}` — **not** Templater templates |
 | Debug logging | off | Detail to the developer console |
 

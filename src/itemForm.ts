@@ -75,6 +75,8 @@ export interface ItemFormOptions {
 	/** A picker for a hosted item, a plain URL box for a curated one. */
 	coverImageMode: "picker" | "url";
 	coverContext: CoverImageContext;
+	/** Curated only: the source page's images, offered as a grid when 2 or more. */
+	coverCandidates?: string[];
 	/** The slug follows the title until touched. Creation only — see below. */
 	slugTracksTitle: boolean;
 	/**
@@ -157,6 +159,7 @@ export class ItemForm {
 					this.options.coverImageMode,
 					this.values.coverImage,
 					this.options.coverContext,
+					this.options.coverCandidates ?? [],
 				);
 				return;
 

@@ -20,6 +20,14 @@
  * current file" is sitting in the vault root, and the folder scan alone would
  * never show it.
  *
+ * **On a curated item, a grid of the source page's images** *(0.8.0,
+ * 2026-11-27)*. When the source note offers two or more images, they are shown
+ * as thumbnails under the URL box, the current one selected; clicking one
+ * chooses it, clicking it again chooses none. The thumbnails are loaded from
+ * their sites, which is the one place this plugin contacts the network
+ * (Mathew's call, 2026-11-27). The single preview below still never fetches a
+ * remote URL.
+ *
  * 🟠 **The value written is a vault-root-relative path, and how the publisher
  * resolves it is unread** (Q34a). Nothing consumes the field yet, so a change
  * later is a find-and-replace over a handful of files rather than a migration.
@@ -118,6 +126,7 @@ export class CoverImageField {
 	private value: string;
 	private input!: HTMLInputElement;
 	private preview!: HTMLElement;
+	private tiles: { url: string; el: HTMLElement }[] = [];
 
 	constructor(
 		private app: App,
@@ -125,6 +134,8 @@ export class CoverImageField {
 		private mode: "picker" | "url",
 		initial: string,
 		private ctx: CoverImageContext,
+		/** Remote images to offer as a grid (curated only); shown when 2 or more. */
+		candidates: string[] = [],
 	) {
 		this.value = initial;
 
@@ -142,6 +153,7 @@ export class CoverImageField {
 			text.setValue(this.value).onChange((next) => {
 				this.value = next.trim();
 				this.renderPreview();
+				this.markSelected();
 			});
 			text.inputEl.style.width = "100%";
 		});
@@ -163,9 +175,65 @@ export class CoverImageField {
 				.onClick(() => this.set("")),
 		);
 
+		if (mode === "url" && candidates.length >= 2) this.renderGrid(container, candidates);
+
 		this.preview = container.createDiv();
 		this.preview.style.marginBottom = "12px";
 		this.renderPreview();
+	}
+
+	/**
+	 * Thumbnails of the source page's images.
+	 *
+	 * Tiny images (icons, tracking pixels) and ones that fail to load are hidden
+	 * once the browser knows; a file name says nothing, so nothing is filtered
+	 * before loading.
+	 */
+	private renderGrid(container: HTMLElement, candidates: string[]): void {
+		const hint = container.createEl("p", {
+			text: "Images on the source page. Click one to make it the main image; click it again for none.",
+		});
+		hint.style.fontSize = "var(--font-ui-smaller)";
+		hint.style.color = "var(--text-muted)";
+		hint.style.margin = "0 0 6px";
+
+		const grid = container.createDiv();
+		grid.style.display = "flex";
+		grid.style.flexWrap = "wrap";
+		grid.style.gap = "8px";
+		grid.style.marginBottom = "12px";
+
+		for (const url of candidates) {
+			const tile = grid.createDiv();
+			tile.style.cursor = "pointer";
+			tile.style.borderRadius = "6px";
+			tile.style.padding = "2px";
+			tile.style.border = "3px solid transparent";
+			tile.setAttr("title", url);
+
+			const img = tile.createEl("img", { attr: { src: url, loading: "lazy", referrerpolicy: "no-referrer" } });
+			img.style.height = "80px";
+			img.style.maxWidth = "140px";
+			img.style.objectFit = "cover";
+			img.style.display = "block";
+			img.style.borderRadius = "4px";
+
+			img.addEventListener("error", () => tile.hide());
+			img.addEventListener("load", () => {
+				if (img.naturalWidth < 100 && img.naturalHeight < 100) tile.hide();
+			});
+
+			tile.addEventListener("click", () => this.set(this.value === url ? "" : url));
+			this.tiles.push({ url, el: tile });
+		}
+
+		this.markSelected();
+	}
+
+	private markSelected(): void {
+		for (const { url, el } of this.tiles) {
+			el.style.borderColor = url === this.value ? "var(--interactive-accent)" : "transparent";
+		}
 	}
 
 	getValue(): string {
@@ -176,6 +244,7 @@ export class CoverImageField {
 		this.value = value;
 		this.input.value = value;
 		this.renderPreview();
+		this.markSelected();
 	}
 
 	/**

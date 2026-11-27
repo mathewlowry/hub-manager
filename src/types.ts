@@ -79,6 +79,14 @@ export interface HubManagerSettings {
 	 */
 	lockSlugAfterPublish: boolean;
 
+	/**
+	 * Offer a grid of the source page's images as a curated item's main image,
+	 * in "Hub it" and "Edit hub item", when there are two or more.
+	 *
+	 * On by default. Off means no thumbnails are ever loaded from the network.
+	 */
+	showImageGrid: boolean;
+
 	/** Vault path of the note template for curated items. Blank = built-in. */
 	curatedTemplatePath: string;
 	/** Vault path of the note template for hosted items. Blank = built-in. */
@@ -104,6 +112,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 	openBeside: true,
 	warnOnMissingSlug: true,
 	lockSlugAfterPublish: true,
+	showImageGrid: true,
 
 	curatedTemplatePath: "",
 	hostedTemplatePath: "",
