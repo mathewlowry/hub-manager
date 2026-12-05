@@ -1,9 +1,11 @@
 /**
- * HubManager — the local half of the MyHub content pipeline.
+ * HubManager — the MyHub content pipeline, in Obsidian.
  *
- * Three commands that create and version hub items inside the vault. **None of
- * them touches the network**, which is why this exists before the MyHub lexicon
- * does: the publishing half is blocked on that schema, and this half is not.
+ * The local commands create, edit and version hub items inside the vault and
+ * touch no network. Since 0.9.0 there is also a first batch of publishing — a
+ * hosted item to your PDS as a `site.standard.document` — in `publishing.ts`,
+ * desktop only, on code from obsidian-standard-site. The MyHub sidecar and
+ * curated items come later; they wait on the sidecar design.
  *
  * Design: `projects/MyHub/planning/plugin features - the content pipeline.md`
  * and `plugin architecture and interface.md`. The field set every file written
@@ -20,11 +22,12 @@
  * Every one of these commands is invoked deliberately.
  */
 
-import { Plugin, TFile, normalizePath } from "obsidian";
+import { Platform, Plugin, TFile, normalizePath } from "obsidian";
 import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
+import { canPublish, canUnpublish, Publisher } from "./publishing";
 import { HubManagerSettingTab } from "./settingsTab";
 import { HubTagSuggest } from "./tagSuggest";
 import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
@@ -32,9 +35,11 @@ import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
 export default class HubManagerPlugin extends Plugin {
 	settings: HubManagerSettings = DEFAULT_SETTINGS;
 	private tagSuggest?: HubTagSuggest;
+	publisher!: Publisher;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		this.publisher = new Publisher(this.app, () => this.settings, () => this.saveSettings());
 		this.addSettingTab(new HubManagerSettingTab(this.app, this));
 
 		// Type-ahead for `hub_tags` while editing the frontmatter as text. A hub
@@ -98,6 +103,42 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canCreateVersion(this.app, this.settings)) return false;
 				if (!checking) void createNewVersion(this.app, this.settings);
+				return true;
+			},
+		});
+
+		// ── Publishing (0.9.0). Desktop only; each appears only where it applies.
+		// No "Sync all": a sweep of the vault is exactly what the throwaway-post
+		// test showed to be dangerous. Its replacement, a checklist, is a later
+		// batch. No right-click entries either: the network is reached only from
+		// the palette, deliberately.
+
+		this.addCommand({
+			id: "publish-hosted-item",
+			name: "Publish hosted item",
+			checkCallback: (checking) => {
+				if (!canPublish(this.app, this.settings)) return false;
+				if (!checking) void this.publisher.publishActive();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "unpublish-hosted-item",
+			name: "Unpublish hosted item",
+			checkCallback: (checking) => {
+				if (!canUnpublish(this.app, this.settings)) return false;
+				if (!checking) this.publisher.unpublishActive();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "choose-publication",
+			name: "Choose publication",
+			checkCallback: (checking) => {
+				if (!Platform.isDesktopApp) return false;
+				if (!checking) this.publisher.choosePublication();
 				return true;
 			},
 		});

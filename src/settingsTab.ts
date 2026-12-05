@@ -1,9 +1,12 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, Platform, PluginSettingTab, Setting } from "obsidian";
+import { loadAppPassword, saveAppPassword } from "./credentials";
 import type HubManagerPlugin from "./main";
 import { HUB_TYPES, HubType } from "./types";
 
 export class HubManagerSettingTab extends PluginSettingTab {
 	private plugin: HubManagerPlugin;
+	// (The publisher lives on the plugin, so a changed login is forgotten
+	// everywhere at once.)
 
 	constructor(app: App, plugin: HubManagerPlugin) {
 		super(app, plugin);
@@ -25,9 +28,11 @@ export class HubManagerSettingTab extends PluginSettingTab {
 		});
 
 		containerEl.createEl("p", {
-			text: "This is the local half: it creates and versions hub items in the vault. Nothing here touches the network or your PDS.",
+			text: "Creates, edits and versions hub items in the vault. Publishing to your PDS is only ever done by the Publish command, never automatically.",
 			cls: "setting-item-description",
 		});
+
+		this.publishingSection();
 
 		new Setting(containerEl).setName("Folders").setHeading();
 
@@ -160,6 +165,92 @@ export class HubManagerSettingTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.debug).onChange(async (value) => {
 					this.plugin.settings.debug = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+	}
+
+	/**
+	 * Identity and publication. Redraws itself after every change that alters
+	 * what it should show — the page from obsidian-standard-site didn't, which
+	 * the throwaway-post test tripped over.
+	 */
+	private publishingSection(): void {
+		const { containerEl } = this;
+		new Setting(containerEl).setName("Publishing").setHeading();
+
+		if (!Platform.isDesktopApp) {
+			containerEl.createEl("p", {
+				text: "Publishing is only available in Obsidian on a computer. Your app password is never stored on this device.",
+				cls: "setting-item-description",
+			});
+			return;
+		}
+
+		new Setting(containerEl)
+			.setName("Handle")
+			.setDesc("Your Bluesky / AT Protocol handle, without the @.")
+			.addText((text) =>
+				text
+					.setPlaceholder("alice.bsky.social")
+					.setValue(this.plugin.settings.handle)
+					.onChange(async (value) => {
+						this.plugin.settings.handle = value.trim().replace(/^@/, "");
+						this.plugin.publisher.reset();
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		const hasPassword = loadAppPassword(this.app) !== "";
+		new Setting(containerEl)
+			.setName("App password")
+			.setDesc(
+				(hasPassword ? "Saved on this computer. " : "Not set on this computer. ") +
+					"Kept on this computer only: it isn't in the plugin's settings file, so Sync never copies it to another device. Make one in Bluesky: Settings → Privacy and security → App passwords. Never your main password.",
+			)
+			.addText((text) => {
+				text.inputEl.type = "password";
+				text.setPlaceholder(hasPassword ? "•••• saved — type to replace" : "xxxx-xxxx-xxxx-xxxx");
+				text.inputEl.addEventListener("change", () => {
+					saveAppPassword(this.app, text.getValue());
+					this.plugin.publisher.reset();
+					this.display();
+				});
+			})
+			.addExtraButton((button) =>
+				button
+					.setIcon("trash")
+					.setTooltip("Forget the app password on this computer")
+					.onClick(() => {
+						saveAppPassword(this.app, "");
+						this.plugin.publisher.reset();
+						this.display();
+					}),
+			);
+
+		const { publicationName, publicationUrl, publicationUri } = this.plugin.settings;
+		new Setting(containerEl)
+			.setName("Publication")
+			.setDesc(
+				publicationUri
+					? `${publicationName || "(no name)"}${publicationUrl ? ` · ${publicationUrl}` : ""}`
+					: "None chosen. Nothing can be published until you choose one.",
+			)
+			.addButton((button) =>
+				button.setButtonText(publicationUri ? "Change…" : "Choose…").onClick(() => {
+					this.plugin.publisher.choosePublication(undefined, () => this.display());
+				}),
+			);
+
+		const advanced = containerEl.createEl("details");
+		advanced.createEl("summary", { text: "Advanced: your own PDS address" });
+		new Setting(advanced)
+			.setName("PDS address")
+			.setDesc("Leave blank: it's found from your handle. Only for a PDS that can't be found that way.")
+			.addText((text) =>
+				text.setValue(this.plugin.settings.pdsUrl).onChange(async (value) => {
+					this.plugin.settings.pdsUrl = value.trim();
+					this.plugin.publisher.reset();
 					await this.plugin.saveSettings();
 				}),
 			);

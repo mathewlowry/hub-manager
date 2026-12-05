@@ -1,0 +1,544 @@
+/**
+ * Publishing a hosted item to your PDS as a `site.standard.document` — batch 1.
+ *
+ * Plan: `projects/MyHub/planning/HubManager publishing - batch 1 plan.md`.
+ * The publishing code underneath (`publish/`) comes from obsidian-standard-site
+ * 0.6.0; this file is HubManager's own, and it is where the five fixes from
+ * the throwaway-post test live:
+ *
+ * 1. **The fence** (`whyNotPublishable`). Only a hosted item inside the hosted
+ *    folder, not in the archive, can be published. Checked again inside
+ *    `publish()` itself, not only in whether the command appears — there is no
+ *    route around it. There is no "Sync all".
+ * 2. **`hub_tags`** become the record's tags. Obsidian's `tags` is ignored.
+ * 3. **A cover image that is too big** is shrunk — a copy, in memory — and the
+ *    preview says so (`coverUpload.ts`).
+ * 4. **Unpublish** asks you to type the item's title first.
+ * 5. **The publication** is always chosen by you, never guessed, and an
+ *    existing publication is never changed.
+ *
+ * Plus Mathew's choice 4: a `[[wikilink]]` becomes a link only when its target
+ * is itself publishable, so a published page never reveals the address of a
+ * note outside the fence.
+ *
+ * Desktop only: on a phone these commands don't appear (and there is no app
+ * password there to use — see `credentials.ts`).
+ */
+
+import { App, Modal, Notice, Platform, Setting, TFile } from "obsidian";
+import { loadAppPassword } from "./credentials";
+import { CoverResult, formatBytes, prepareCover } from "./coverUpload";
+import { isInside } from "./paths";
+import { PdsClient, ListedRecord } from "./publish/atproto";
+import { buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
+import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
+import { HubManagerSettings } from "./types";
+
+type Frontmatter = Record<string, unknown>;
+
+function frontmatterOf(app: App, file: TFile): Frontmatter {
+	return (app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Frontmatter;
+}
+
+function str(value: unknown): string {
+	return typeof value === "string" ? value.trim() : "";
+}
+
+/** `hub_tags` as a clean list, whichever YAML shape it arrived in. */
+function hubTags(fm: Frontmatter): string[] {
+	const raw = fm.hub_tags;
+	const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+	return list.map((tag) => String(tag).trim()).filter((tag) => tag.length > 0);
+}
+
+// ── The fence ───────────────────────────────────────────────────────────
+
+/**
+ * Why this file may not be published — or null when it may.
+ *
+ * Not affected by the "Enforce folder scope" setting, deliberately: that one
+ * governs the local commands. This is the line between the vault and the
+ * public web, and like `publish: false` at creation it is not a preference.
+ * Which folder is the hosted folder *is* a setting, so the rule works in
+ * anyone's vault.
+ */
+export function whyNotPublishable(app: App, settings: HubManagerSettings, file: TFile, requireFlag = true): string | null {
+	if (file.extension !== "md") return "it isn't a note";
+	if (!isInside(file, settings.siteFolder)) return `it isn't inside ${settings.siteFolder}`;
+	if (isInside(file, settings.archiveFolder)) return "it's an archived version (those wait for \"Publish revision\")";
+
+	const fm = frontmatterOf(app, file);
+	if (fm.source !== "hosted") return "it isn't marked source: hosted";
+	if (fm.permanent === true) return "it's a permanent snapshot";
+	if (requireFlag && fm.publish !== true) return "it doesn't have publish: true";
+	return null;
+}
+
+export function canPublish(app: App, settings: HubManagerSettings): boolean {
+	if (!Platform.isDesktopApp) return false;
+	const file = app.workspace.getActiveFile();
+	return !!file && whyNotPublishable(app, settings, file) === null;
+}
+
+export function canUnpublish(app: App, settings: HubManagerSettings): boolean {
+	if (!Platform.isDesktopApp) return false;
+	const file = app.workspace.getActiveFile();
+	if (!file || file.extension !== "md" || !isInside(file, settings.siteFolder)) return false;
+	return str(frontmatterOf(app, file).rkey) !== "";
+}
+
+// ── The publisher ───────────────────────────────────────────────────────
+
+export class Publisher {
+	private client: PdsClient | null = null;
+	private clientKey = "";
+
+	constructor(
+		private app: App,
+		private settings: () => HubManagerSettings,
+		private save: () => Promise<void>,
+	) {}
+
+	/** Forget the login, e.g. after the handle or password changed. */
+	reset(): void {
+		this.client = null;
+		this.clientKey = "";
+	}
+
+	/** Logged in, or an error that says what to set. */
+	async connect(): Promise<PdsClient> {
+		const { handle, pdsUrl } = this.settings();
+		const password = loadAppPassword(this.app);
+		if (!handle.trim()) throw new Error("set your handle in HubManager's settings first");
+		if (!password) throw new Error("set your app password in HubManager's settings first (it's kept on this computer only)");
+
+		const key = `${handle}|${pdsUrl}|${password}`;
+		if (this.client && this.clientKey === key) return this.client;
+
+		const client = new PdsClient();
+		await client.login(handle.trim(), password, pdsUrl);
+		this.client = client;
+		this.clientKey = key;
+		return client;
+	}
+
+	// ── Publish ─────────────────────────────────────────────────────────
+
+	async publishActive(): Promise<void> {
+		const file = this.app.workspace.getActiveFile();
+		if (!file) return;
+
+		const reason = whyNotPublishable(this.app, this.settings(), file);
+		if (reason) {
+			new Notice(`HubManager: not published, because ${reason}.`);
+			return;
+		}
+
+		if (!this.settings().publicationUri) {
+			new Notice("HubManager: choose a publication first.");
+			this.choosePublication(() => void this.publishActive());
+			return;
+		}
+
+		try {
+			const client = await this.connect();
+			const publication = await client.getPublication(client.rkey(this.settings().publicationUri));
+			if (!publication) {
+				new Notice("HubManager: the chosen publication isn't on your PDS any more. Choose one again.");
+				this.choosePublication();
+				return;
+			}
+
+			const draft = await this.prepare(client, file);
+			new PreviewModal(this.app, draft, publication, () => void this.send(client, file, draft)).open();
+		} catch (error) {
+			fail("could not prepare the publish", error);
+		}
+	}
+
+	/** Everything the preview shows, worked out before anything is sent. */
+	private async prepare(client: PdsClient, file: TFile): Promise<Draft> {
+		const settings = this.settings();
+		const fm = frontmatterOf(this.app, file);
+		const rkey = str(fm.rkey);
+
+		const content = await this.app.vault.read(file);
+		const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+		const { text: markdown, references } = transformObsidianMarkdown(body, this.wikilinkResolver(client, file));
+
+		let existing: ListedRecord | null = null;
+		if (rkey) existing = await client.getDocument(rkey);
+
+		return {
+			file,
+			rkey,
+			existing,
+			title: str(fm.title) || file.basename,
+			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
+			description: str(fm.description),
+			tags: hubTags(fm),
+			markdown,
+			references,
+			cover: await prepareCover(this.app, fm.coverImage, file.path),
+		};
+	}
+
+	/**
+	 * Mathew's choice 4: a link becomes a link only when its target could
+	 * itself be published (inside the fence, `publish: true`). Anything else is
+	 * left as plain text, so no page ever points at a note outside the fence.
+	 */
+	private wikilinkResolver(client: PdsClient, from: TFile): WikilinkResolver {
+		return (target: string) => {
+			const linkpath = target.split("#")[0] ?? target;
+			const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, from.path);
+			if (!dest || whyNotPublishable(this.app, this.settings(), dest) !== null) return null;
+
+			const fm = frontmatterOf(this.app, dest);
+			const rkey = str(fm.rkey);
+			return {
+				path: deriveDocumentPath(dest.path, this.settings().siteFolder, str(fm.slug) || undefined),
+				uri: rkey ? `at://${client.did}/${DOCUMENT_COLLECTION}/${rkey}` : undefined,
+			};
+		};
+	}
+
+	private async send(client: PdsClient, file: TFile, draft: Draft): Promise<void> {
+		// Checked again here, after the preview: the note could have been moved
+		// or edited while the preview was open. The fence is not only a menu.
+		const reason = whyNotPublishable(this.app, this.settings(), file);
+		if (reason) {
+			new Notice(`HubManager: not published, because ${reason}.`);
+			return;
+		}
+
+		try {
+			const coverImage =
+				draft.cover.kind === "ready"
+					? await client.uploadBlob(draft.cover.cover.data, draft.cover.cover.mimeType)
+					: undefined;
+
+			const now = new Date().toISOString();
+			const record: DocumentRecord = buildDocumentRecord({
+				siteUri: this.settings().publicationUri,
+				title: draft.title,
+				path: draft.path,
+				description: draft.description || undefined,
+				tags: draft.tags,
+				// A republish keeps the original date (test T3).
+				publishedAt: str(draft.existing?.value?.publishedAt) || now,
+				updatedAt: draft.rkey ? now : undefined,
+				markdown: draft.markdown,
+				plainText: markdownToPlainText(draft.markdown),
+				coverImage,
+				references: draft.references,
+			});
+
+			const ref = draft.rkey
+				? await client.updateDocument(draft.rkey, record)
+				: await client.createDocument(record);
+
+			// "On publish, only `publish` and `rkey` change" (hub item field set).
+			const rkey = client.rkey(ref.uri);
+			await this.app.fileManager.processFrontMatter(file, (fm) => {
+				fm.rkey = rkey;
+			});
+
+			new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}".`);
+		} catch (error) {
+			fail("publishing failed, and nothing was changed in the note", error);
+		}
+	}
+
+	// ── Unpublish ───────────────────────────────────────────────────────
+
+	unpublishActive(): void {
+		const file = this.app.workspace.getActiveFile();
+		if (!file) return;
+		const fm = frontmatterOf(this.app, file);
+		const rkey = str(fm.rkey);
+		if (!rkey) return;
+		const title = str(fm.title) || file.basename;
+
+		new UnpublishModal(this.app, title, async () => {
+			try {
+				const client = await this.connect();
+				await client.deleteDocument(rkey);
+				await this.app.fileManager.processFrontMatter(file, (front) => {
+					delete front.rkey;
+				});
+				new Notice(`HubManager: unpublished "${title}".`);
+			} catch (error) {
+				fail("unpublishing failed, and nothing was changed", error);
+			}
+		}).open();
+	}
+
+	// ── Publication ─────────────────────────────────────────────────────
+
+	choosePublication(then?: () => void, onSaved?: () => void): void {
+		new PublicationModal(this.app, this, this.settings(), async (choice) => {
+			const settings = this.settings();
+			settings.publicationUri = choice.uri;
+			settings.publicationName = choice.name;
+			settings.publicationUrl = choice.url;
+			await this.save();
+			new Notice(`HubManager: publishing to "${choice.name}".`);
+			onSaved?.();
+			then?.();
+		}).open();
+	}
+}
+
+interface Draft {
+	file: TFile;
+	rkey: string;
+	existing: ListedRecord | null;
+	title: string;
+	path: string;
+	description: string;
+	tags: string[];
+	markdown: string;
+	references: Array<{ uri: string }>;
+	cover: CoverResult;
+}
+
+function fail(what: string, error: unknown): void {
+	const message = error instanceof Error ? error.message : String(error);
+	console.error(`[hub-manager] ${what}`, error);
+	new Notice(`HubManager: ${what}: ${message}`, 10000);
+}
+
+// ── Dialogs ─────────────────────────────────────────────────────────────
+
+function row(parent: HTMLElement, label: string, value: string, warn = false): void {
+	const line = parent.createEl("p");
+	line.createEl("strong", { text: `${label}: ` });
+	const span = line.createSpan({ text: value });
+	if (warn) span.style.color = "var(--text-error)";
+}
+
+/** What will be sent, and where. Nothing goes until you click Publish. */
+class PreviewModal extends Modal {
+	constructor(
+		app: App,
+		private draft: Draft,
+		private publication: ListedRecord,
+		private onConfirm: () => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		const d = this.draft;
+		const pubName = String(this.publication.value?.name ?? "(no name)");
+		const pubUrl = String(this.publication.value?.url ?? "").replace(/\/+$/, "");
+
+		contentEl.createEl("h3", { text: d.rkey ? "Update this item?" : "Publish this item?" });
+
+		row(contentEl, "Title", d.title);
+		row(contentEl, "Publication", pubUrl ? `${pubName} (${pubUrl})` : pubName);
+		row(contentEl, "Address", pubUrl ? `${pubUrl}${d.path}` : d.path);
+
+		if (!d.rkey) row(contentEl, "What happens", "A new record is created on your PDS.");
+		else if (d.existing) row(contentEl, "What happens", "The existing record is updated. Its original publication date is kept.");
+		else row(contentEl, "What happens", "This note has an rkey, but that record isn't on your PDS. It will be recreated under the same rkey, with today's date.", true);
+
+		row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
+		row(contentEl, "Description", d.description || "none");
+
+		const cover = d.cover;
+		if (cover.kind === "none") row(contentEl, "Cover image", "none");
+		else if (cover.kind === "missing") row(contentEl, "Cover image", `"${cover.given}" isn't in the vault. Publishing without a cover.`, true);
+		else if (cover.kind === "failed") row(contentEl, "Cover image", `${cover.file.name} is too big and ${cover.reason}. Publishing without a cover.`, true);
+		else if (cover.cover.shrunk)
+			row(
+				contentEl,
+				"Cover image",
+				`${cover.cover.file.name}, shrunk from ${formatBytes(cover.cover.originalBytes)} to ${formatBytes(cover.cover.data.byteLength)} for the upload. Your file isn't changed.`,
+			);
+		else row(contentEl, "Cover image", `${cover.cover.file.name}, ${formatBytes(cover.cover.originalBytes)}`);
+
+		if (d.references.length) row(contentEl, "Links to other published items", String(d.references.length));
+
+		const note = contentEl.createEl("p", {
+			text: "Embedded images (![[…]]) in the text are not published yet, and links to notes that aren't published become plain text.",
+		});
+		note.style.color = "var(--text-muted)";
+
+		new Setting(contentEl)
+			.addButton((button) =>
+				button
+					.setButtonText(d.rkey ? "Update" : "Publish")
+					.setCta()
+					.onClick(() => {
+						this.close();
+						this.onConfirm();
+					}),
+			)
+			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+/** Type the title to confirm. It stops the accident, not the intention. */
+class UnpublishModal extends Modal {
+	constructor(
+		app: App,
+		private title: string,
+		private onConfirm: () => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.createEl("h3", { text: "Unpublish this item?" });
+		contentEl.createEl("p", {
+			text: "This deletes its record from your PDS straight away. Its page stops working, and anything linking to the record breaks.",
+		});
+		contentEl.createEl("p", {
+			text: "Publishing it again later makes a new record, not the old one back. The note itself stays in your vault, unchanged apart from losing its rkey.",
+		});
+		contentEl.createEl("p", { text: `Type the title to confirm: ${this.title}` });
+
+		let typed = "";
+		let button: { setDisabled: (disabled: boolean) => unknown } | null = null;
+		const matches = () => typed.trim().toLowerCase() === this.title.trim().toLowerCase();
+
+		new Setting(contentEl).addText((text) => {
+			text.onChange((value) => {
+				typed = value;
+				button?.setDisabled(!matches());
+			});
+			window.setTimeout(() => text.inputEl.focus(), 0);
+		});
+
+		new Setting(contentEl)
+			.addButton((b) => {
+				button = b;
+				b.setButtonText("Unpublish")
+					.setWarning()
+					.setDisabled(true)
+					.onClick(() => {
+						if (!matches()) return;
+						this.close();
+						this.onConfirm();
+					});
+			})
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+interface PublicationChoice {
+	uri: string;
+	name: string;
+	url: string;
+}
+
+/**
+ * Choose which publication documents go into, or make a new one.
+ *
+ * Never picks for you, even when there is only one: the test found six on
+ * Mathew's PDS, made by other apps. And it only *reads* existing ones — the
+ * only publication it ever writes is one you create here.
+ */
+class PublicationModal extends Modal {
+	constructor(
+		app: App,
+		private publisher: Publisher,
+		private settings: HubManagerSettings,
+		private onChoose: (choice: PublicationChoice) => Promise<void>,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		void this.render();
+	}
+
+	private async render(): Promise<void> {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createEl("h3", { text: "Choose a publication" });
+		const status = contentEl.createEl("p", { text: "Loading your publications…" });
+
+		let client: PdsClient;
+		let publications: ListedRecord[];
+		try {
+			client = await this.publisher.connect();
+			publications = await client.listPublications();
+		} catch (error) {
+			status.setText(`Couldn't load them: ${error instanceof Error ? error.message : String(error)}`);
+			status.style.color = "var(--text-error)";
+			return;
+		}
+
+		status.setText(
+			publications.length
+				? "These are already on your PDS, some probably made by other apps. Picking one doesn't change it."
+				: "There are no publications on your PDS yet. Make one below.",
+		);
+
+		for (const pub of publications) {
+			const name = String(pub.value?.name ?? "") || client.rkey(pub.uri);
+			const url = String(pub.value?.url ?? "");
+			const chosen = pub.uri === this.settings.publicationUri;
+			new Setting(contentEl)
+				.setName(chosen ? `${name} (current)` : name)
+				.setDesc(`${url || "no address"} · rkey ${client.rkey(pub.uri)}`)
+				.addButton((button) =>
+					button.setButtonText(chosen ? "Keep" : "Use this").onClick(async () => {
+						this.close();
+						await this.onChoose({ uri: pub.uri, name, url });
+					}),
+				);
+		}
+
+		new Setting(contentEl).setName("Make a new publication").setHeading();
+
+		let newName = "";
+		let newUrl = "";
+		new Setting(contentEl)
+			.setName("Name")
+			.addText((text) => text.setPlaceholder("My hub").onChange((value) => (newName = value)));
+		new Setting(contentEl)
+			.setName("Address")
+			.setDesc("The site's web address, starting https://")
+			.addText((text) => text.setPlaceholder("https://example.com").onChange((value) => (newUrl = value)));
+
+		const error = contentEl.createEl("p");
+		error.style.color = "var(--text-error)";
+
+		new Setting(contentEl).addButton((button) =>
+			button
+				.setButtonText("Create publication")
+				.setCta()
+				.onClick(async () => {
+					const name = newName.trim();
+					const url = newUrl.trim().replace(/\/+$/, "");
+					if (!name) return void error.setText("Give it a name.");
+					if (!/^https:\/\/\S+$/.test(url)) return void error.setText("The address must start with https://");
+					try {
+						const ref = await client.createPublication({ $type: "site.standard.publication", name, url });
+						this.close();
+						await this.onChoose({ uri: ref.uri, name, url });
+					} catch (e) {
+						error.setText(`Couldn't create it: ${e instanceof Error ? e.message : String(e)}`);
+					}
+				}),
+		);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}

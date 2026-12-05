@@ -86,4 +86,4 @@ for (const file of FILES) {
 
 console.log(`\nInstalled to: ${TARGET}`);
 console.log("Now reload Obsidian and enable 'HubManager' under");
-console.log("Settings -> Community plugins. It needs no credentials. The only network use is loading thumbnails for the image grid (can be switched off).");
+console.log("Settings -> Community plugins. The local commands need no credentials. Publishing (desktop only) needs a handle and an app password, which stays on that computer.");

@@ -1,13 +1,13 @@
 # HubManager
 
 An Obsidian plugin for managing MyHub items inside your vault: create a curated
-item from any note, start a hosted item you will write yourself, and take a
-permanent version of something already published.
+item from any note, start a hosted item you will write yourself, take a
+permanent version of something already published — and, since 0.9.0, publish a
+hosted item to your PDS.
 
-**This is the local half, and it touches nothing outside your vault.** No
-network, no PDS, no credentials — not even a settings field for them. Publishing
-is a separate stage, blocked on the MyHub lexicon; everything here is unblocked
-by it, which is the reason this exists first.
+**The local commands touch nothing outside your vault.** Publishing is separate:
+desktop only, three commands, and nothing reaches the network unless you run
+one of them and confirm. See *Publishing* below.
 
 ## The commands
 
@@ -251,10 +251,62 @@ in its body, as an absolute hub URL — a wikilink to an unpublished note does n
 survive the transform into something a reader can follow. That link is not
 written yet, because the hub's item URL pattern is still an open question.
 
+## Publishing *(0.9.0, first batch)*
+
+Publishes a **hosted** item as a `site.standard.document` record on your PDS —
+the record standard.site readers show. Curated items, the MyHub sidecar and
+images inside the text are not published yet.
+
+| Command | Appears when | What happens |
+|---|---|---|
+| **Publish hosted item** | The note is in the hosted folder (not its archive), has `source: hosted` and `publish: true` | A preview — title, address, publication, new or update, tags, cover image — and nothing is sent until you click Publish |
+| **Unpublish hosted item** | The note has an `rkey` | Type the title to confirm. The record is deleted at once; publishing again later makes a new one |
+| **Choose publication** | Always, on a computer | Pick one of the publications already on your PDS, or make a new one |
+
+On a phone none of these appear.
+
+**The fence is in the code.** Only a note inside the hosted folder, marked
+`source: hosted`, not a permanent snapshot, and carrying `publish: true` can be
+published, and that is checked again at the moment of sending — not only when
+the menu is drawn. There is no "Sync all". The *Enforce folder scope* setting
+does not switch this off: it is the line between your vault and the public web.
+
+**Links.** A `[[wikilink]]` to another note that could be published becomes a
+link to that note's address. A link to anything else — a note outside the
+fence, an unpublished one — becomes plain text, so a published page never
+reveals where your other notes are.
+
+**Tags** come from `hub_tags`. Obsidian's own `tags` is never published.
+
+**A cover image over 1MB** is shrunk for the upload: a copy, in memory. Your
+image file is never changed, and the preview tells you it happened.
+
+**The publication is always your choice.** HubManager never picks one for you,
+even if you have only one, and never changes a publication it didn't just
+create — your PDS may hold publications made by other apps.
+
+**Your app password stays on the computer where you type it.** It is kept in
+Obsidian's storage for this vault on that device, not in the plugin's settings
+file, so Obsidian Sync never copies it anywhere — not to a phone, not to your
+other computer. You type it once on each computer. It is stored, not encrypted:
+revoke it in your Bluesky settings if a computer is lost. Make an app password,
+never use your main one.
+
+**On publish, only `rkey` is written to the note** (the record's key). Nothing
+else in the note changes.
+
+The publishing code is adapted from
+[obsidian-standard-site](https://github.com/SootyOwl/obsidian-standard-site)
+0.6.0 by SootyOwl (MIT) — see *Licence*.
+
 ## Settings
 
 | Setting | Default | Notes |
 |---|---|---|
+| Handle | *(blank)* | Publishing only |
+| App password | *(blank)* | Publishing only. On this computer only — not in the settings file |
+| Publication | *(none)* | Chosen, never guessed |
+| PDS address | *(blank)* | Advanced. Blank means found from your handle |
 | Hub root | `hub` | Everything hangs off it; also the fence |
 | Hosted / Archive / Curated folders | `hub/site`, `hub/site/archive`, `hub/curated` | Folders track *source*, not state |
 | Enforce folder scope | on | Refuse to act on files outside the hub root |
@@ -295,7 +347,8 @@ npm run release
 ```
 
 `release` type-checks, bundles, and copies `main.js`, `manifest.json` and this
-README into the vault beside your notes. The vault is *found* — a sibling folder
+README into the vault beside your notes. (With more than one vault beside the
+source, it stops and asks for `VAULT_PATH` rather than guess.) The vault is *found* — a sibling folder
 containing `.obsidian` — rather than named, because the folder name differs
 between machines. Set `VAULT_PATH` to override.
 
@@ -306,3 +359,8 @@ looks out of date, that line is what tells you which half arrived.
 ## Licence
 
 MIT.
+
+The files in `src/publish/` are copied or adapted from
+[obsidian-standard-site](https://github.com/SootyOwl/obsidian-standard-site)
+release 0.6.0, Copyright (c) 2025 SootyOwl, MIT licence: see
+`LICENSE-obsidian-standard-site`. Each file's header says what was changed.

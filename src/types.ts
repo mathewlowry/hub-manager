@@ -1,10 +1,9 @@
 /**
  * Settings and the vocabulary they configure.
  *
- * Stage 1 of HubManager writes local files and nothing else, so there is no
- * identity, no app password and no collection setting here yet. Those arrive
- * with the publishing half, and their absence is why this plugin is safe to run
- * before the MyHub lexicon exists.
+ * The local commands need only folders, defaults and tags. Publishing (0.9.0)
+ * adds an identity and a publication, but never the app password: see the
+ * publishing block below.
  */
 
 /** The three Types. A closed vocabulary — it ORs in the navigation phrase. */
@@ -94,6 +93,24 @@ export interface HubManagerSettings {
 
 	/** Log detail to the developer console. */
 	debug: boolean;
+
+	// ── Publishing (0.9.0) ────────────────────────────────────────────────
+	//
+	// **The app password is not here.** Everything in this object is saved to
+	// the plugin's data.json, which Obsidian Sync copies to every device,
+	// phones included — and an app password can post as you. It lives in the
+	// device's own storage instead: see `credentials.ts`.
+
+	/** Your handle, e.g. alice.bsky.social. */
+	handle: string;
+	/** Blank: found from the handle. Only for a PDS that resolution can't find. */
+	pdsUrl: string;
+	/** The publication documents are published into. Chosen, never guessed. */
+	publicationUri: string;
+	/** Shown in the preview, so you always see where a post is going. */
+	publicationName: string;
+	/** The publication's address, as the publication record itself states it. */
+	publicationUrl: string;
 }
 
 export const DEFAULT_SETTINGS: HubManagerSettings = {
@@ -118,6 +135,12 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 	hostedTemplatePath: "",
 
 	debug: false,
+
+	handle: "",
+	pdsUrl: "",
+	publicationUri: "",
+	publicationName: "",
+	publicationUrl: "",
 };
 
 /** Fields a source note may offer a curated item. Everything is optional. */
