@@ -358,7 +358,7 @@ looks out of date, that line is what tells you which half arrived.
 
 ## Licence
 
-MIT.
+MIT, Copyright (c) 2026 Mathew Lowry: see `LICENSE`.
 
 The files in `src/publish/` are copied or adapted from
 [obsidian-standard-site](https://github.com/SootyOwl/obsidian-standard-site)
