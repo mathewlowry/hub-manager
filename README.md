@@ -1,5 +1,7 @@
 # HubManager
 
+> *Personal tooling, shared as is. Built for my own Obsidian content pipeline; it may not fit yours without changes. Issues and suggestions welcome, but no promises of support or fixes.* [Read more](https://experiments.myhub.ai/myhub_on_the_atmosphere)
+
 An Obsidian plugin for managing MyHub items inside your vault: create a curated
 item from any note, start a hosted item you will write yourself, take a
 permanent version of something already published — and, since 0.9.0, publish a
