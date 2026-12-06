@@ -1,6 +1,7 @@
 import esbuild from "esbuild";
 import process from "process";
 import builtins from "builtin-modules";
+import { readFileSync } from "node:fs";
 
 const production = process.argv[2] === "production";
 
@@ -11,8 +12,21 @@ function buildStamp() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
+/**
+ * Other people's copyright notices, embedded at the top of main.js. Installs
+ * through BRAT or the community store fetch only main.js and manifest.json, so
+ * a notices file beside the plugin would not reach users; the MIT licences of
+ * the code bundled here require the notice to go with every copy. `/*!` marks
+ * it as a comment the minifier must keep.
+ */
+function noticesBanner() {
+  const text = readFileSync("THIRD-PARTY-NOTICES.txt", "utf8");
+  if (text.includes("*/")) throw new Error("THIRD-PARTY-NOTICES.txt must not contain */");
+  return `/*!\nHubManager. Copyright (c) 2026 Mathew Lowry. MIT licence.\n\n${text}*/`;
+}
 
 const context = await esbuild.context({
+  banner: { js: noticesBanner() },
   entryPoints: ["src/main.ts"],
   bundle: true,
   // `obsidian` and the Node builtins are supplied by the host at runtime.

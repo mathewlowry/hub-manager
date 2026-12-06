@@ -60,9 +60,10 @@ function chooseVault() {
 const VAULT = chooseVault();
 const TARGET = join(VAULT, ".obsidian", "plugins", "hub-manager");
 
-// main.js + manifest.json are what Obsidian needs; README.md rides along so the
-// installed folder is also the folder you can share with someone else.
-const FILES = ["main.js", "manifest.json", "README.md"];
+// main.js + manifest.json are what Obsidian needs; README.md and the notices
+// ride along so the installed folder is also the folder you can share with
+// someone else. (The notices are embedded in main.js as well.)
+const FILES = ["main.js", "manifest.json", "README.md", "THIRD-PARTY-NOTICES.txt"];
 
 if (!existsSync(VAULT)) {
 	console.error(`Vault not found at: ${VAULT}`);

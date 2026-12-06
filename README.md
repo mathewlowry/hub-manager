@@ -364,3 +364,10 @@ The files in `src/publish/` are copied or adapted from
 [obsidian-standard-site](https://github.com/SootyOwl/obsidian-standard-site)
 release 0.6.0, Copyright (c) 2025 SootyOwl, MIT licence: see
 `LICENSE-obsidian-standard-site`. Each file's header says what was changed.
+
+The built plugin also bundles small libraries from npm: the `@atcute` packages
+(0BSD) and four MIT ones (`@badrap/valita`, `@standard-schema/spec`, `esm-env`,
+`unicode-segmenter`). Every notice is in `THIRD-PARTY-NOTICES.txt`, and the
+build embeds that file at the top of `main.js`, so the notices travel with
+every copy. **When you add or upgrade a dependency, check its licence and
+update that file.**
