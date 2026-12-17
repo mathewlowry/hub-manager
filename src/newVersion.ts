@@ -110,6 +110,9 @@ class ConfirmModal extends Modal {
 		contentEl.createEl("p", {
 			text: `This file becomes version ${this.facts.version + 1}. Its slug, its URL and its records do not change.`,
 		});
+		contentEl.createEl("p", {
+			text: `Its publication date moves to the archived copy, which keeps the date version ${this.facts.version} went out. Version ${this.facts.version + 1} gets its own date when you publish it.`,
+		});
 
 		const held = contentEl.createEl("p", {
 			text: `Nothing is published. Version ${this.facts.version} keeps serving at its unchanged URL until you publish the revision.`,
@@ -190,7 +193,8 @@ async function snapshot(
 			// rkeys when it is published.
 			delete fm.rkey;
 			delete fm.myhub_rkey;
-			delete fm.published_at;
+			// `published_at` stays: it is when *this version* first went out
+			// (Mathew, 2026-12-17), and this copy is that version.
 		});
 
 		await app.fileManager.processFrontMatter(file, (fm) => {
@@ -198,6 +202,9 @@ async function snapshot(
 			fm.previous_version = `[[${relativeLink(settings, path)}]]`;
 			// Holds the live version while the revision is written. Not a retraction.
 			fm.publish = false;
+			// The date moved to the archived copy; the new version gets its own
+			// on its first publish.
+			delete fm.published_at;
 		});
 
 		await reveal(app, archived, settings.openBeside);

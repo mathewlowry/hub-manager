@@ -24,10 +24,10 @@
  * Batch 2a (`HubManager publishing - batch 2 plan.md`, decided 2026-12-17),
  * four fixes from what the preview page found:
  *
- * 1. **Dates** (`chooseDate`). The record's date is the note's `published_at`
- *    when it has one. Otherwise the existing record's date, then now — and
- *    that date is then written into the note as `published_at`, so it never
- *    moves again. An existing `published_at` is never overwritten.
+ * 1. **Dates** (`chooseDate`). `published_at` is when the current version
+ *    first went out. The record's date is the note's `published_at` when it
+ *    has one; otherwise today, written into the note so typo fixes never move
+ *    it. *Create new version* moves it to the archived copy (`newVersion.ts`).
  * 2. **Version-label summaries** (`isVersionLabel`). A `description` that is
  *    only "v1", "v4"… is left out; the preview says so.
  * 3. **Full addresses** for links between items: the publication's address
@@ -75,7 +75,7 @@ export function dateFromFrontmatter(value: unknown): string | null {
 	return isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-export type DateSource = "published_at" | "existing record" | "now";
+export type DateSource = "published_at" | "now";
 
 export interface ChosenDate {
 	publishedAt: string;
@@ -86,14 +86,20 @@ export interface ChosenDate {
 	unreadable?: string;
 }
 
-/** Batch 2a, fix 1: the note's own date first; never move a date once set. */
-export function chooseDate(fmValue: unknown, existingRecordDate: string, now: string): ChosenDate {
+/**
+ * Batch 2a, fix 1. `published_at` is when the *current version* first went
+ * out (Mathew, 2026-12-17): the note's own date when it has one, else now.
+ * *Create new version* moves the date to the archived copy, so the next
+ * publish of the live note is the new version's first and gets today.
+ *
+ * Deliberately no fallback to the date of the record already on the PDS:
+ * after a new version, that record carries the old version's date.
+ */
+export function chooseDate(fmValue: unknown, now: string): ChosenDate {
 	const own = dateFromFrontmatter(fmValue);
 	if (own) return { publishedAt: own, source: "published_at", writeBack: false };
 
 	const unreadable = typeof fmValue === "string" && fmValue.trim() !== "" ? fmValue.trim() : undefined;
-	const existing = dateFromFrontmatter(existingRecordDate);
-	if (existing) return { publishedAt: existing, source: "existing record", writeBack: true, unreadable };
 	return { publishedAt: now, source: "now", writeBack: true, unreadable };
 }
 
@@ -261,7 +267,7 @@ export class Publisher {
 			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
 			description: droppedDescription ? "" : rawDescription,
 			droppedDescription,
-			date: chooseDate(fm.published_at, str(existing?.value?.publishedAt), new Date().toISOString()),
+			date: chooseDate(fm.published_at, new Date().toISOString()),
 			tags: hubTags(fm),
 			markdown,
 			references,
@@ -316,8 +322,7 @@ export class Publisher {
 				path: draft.path,
 				description: draft.description || undefined,
 				tags: draft.tags,
-				// Batch 2a, fix 1: published_at, else the existing record's date
-				// (test T3), else now.
+				// Batch 2a, fix 1: published_at, else now (see chooseDate).
 				publishedAt: draft.date.publishedAt,
 				updatedAt: draft.rkey ? now : undefined,
 				markdown: draft.markdown,
@@ -451,10 +456,12 @@ class PreviewModal extends Modal {
 
 		const day = d.date.publishedAt.slice(0, 10);
 		if (d.date.source === "published_at") row(contentEl, "Date", `${day} (from published_at)`);
-		else {
-			const from = d.date.source === "existing record" ? "the record already on your PDS" : "today";
-			row(contentEl, "Date", `${day}, from ${from}. Written into the note as published_at, so it won't change again.`, d.date.source === "now" && !!d.rkey);
-		}
+		else
+			row(
+				contentEl,
+				"Date",
+				`${day}, today: this version's first publish. Written into the note as published_at, so it won't change until the next new version.`,
+			);
 		if (d.date.unreadable) row(contentEl, "published_at", `"${d.date.unreadable}" isn't a date HubManager can read, so it will be replaced.`, true);
 
 		row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
