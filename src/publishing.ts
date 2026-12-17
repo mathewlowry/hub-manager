@@ -21,6 +21,22 @@
  * is itself publishable, so a published page never reveals the address of a
  * note outside the fence.
  *
+ * Batch 2a (`HubManager publishing - batch 2 plan.md`, decided 2026-12-17),
+ * four fixes from what the preview page found:
+ *
+ * 1. **Dates** (`chooseDate`). The record's date is the note's `published_at`
+ *    when it has one. Otherwise the existing record's date, then now — and
+ *    that date is then written into the note as `published_at`, so it never
+ *    moves again. An existing `published_at` is never overwritten.
+ * 2. **Version-label summaries** (`isVersionLabel`). A `description` that is
+ *    only "v1", "v4"… is left out; the preview says so.
+ * 3. **Full addresses** for links between items: the publication's address
+ *    plus the path, so other readers send people to the Hub.
+ * 4. **The first heading is the title** (`splitLeadingHeading`, Mathew's
+ *    choice 3b). When the text opens with a `# heading`, that heading becomes
+ *    the record's title and is taken out of the published text, so readers
+ *    don't show it twice. Otherwise the frontmatter `title` is used.
+ *
  * Desktop only: on a phone these commands don't appear (and there is no app
  * password there to use — see `credentials.ts`).
  */
@@ -42,6 +58,65 @@ function frontmatterOf(app: App, file: TFile): Frontmatter {
 
 function str(value: unknown): string {
 	return typeof value === "string" ? value.trim() : "";
+}
+
+// ── Batch 2a helpers ────────────────────────────────────────────────────
+
+/**
+ * A frontmatter date as an ISO timestamp, or null when absent or unreadable.
+ * `published_at` is usually a bare date (`2026-10-04`), which becomes midnight
+ * UTC; a full timestamp is kept as given.
+ */
+export function dateFromFrontmatter(value: unknown): string | null {
+	if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
+	if (typeof value !== "string" || value.trim() === "") return null;
+	const text = value.trim();
+	const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00.000Z` : text);
+	return isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+export type DateSource = "published_at" | "existing record" | "now";
+
+export interface ChosenDate {
+	publishedAt: string;
+	source: DateSource;
+	/** True when `published_at` is missing (or unreadable) and should be written. */
+	writeBack: boolean;
+	/** The note's `published_at`, when it was there but couldn't be read. */
+	unreadable?: string;
+}
+
+/** Batch 2a, fix 1: the note's own date first; never move a date once set. */
+export function chooseDate(fmValue: unknown, existingRecordDate: string, now: string): ChosenDate {
+	const own = dateFromFrontmatter(fmValue);
+	if (own) return { publishedAt: own, source: "published_at", writeBack: false };
+
+	const unreadable = typeof fmValue === "string" && fmValue.trim() !== "" ? fmValue.trim() : undefined;
+	const existing = dateFromFrontmatter(existingRecordDate);
+	if (existing) return { publishedAt: existing, source: "existing record", writeBack: true, unreadable };
+	return { publishedAt: now, source: "now", writeBack: true, unreadable };
+}
+
+/** Batch 2a, fix 2: "v1", "V4", "v2.1" — a version number, not a summary. */
+export function isVersionLabel(description: string): boolean {
+	return /^v\d+(\.\d+)*$/i.test(description.trim());
+}
+
+/**
+ * Batch 2a, fix 4: when the text's first non-blank line is a level-1 heading,
+ * return it (as plain text) and the text without it. Otherwise heading is null
+ * and the text is unchanged.
+ */
+export function splitLeadingHeading(body: string): { heading: string | null; rest: string } {
+	const match = body.match(/^(?:[ \t]*\r?\n)*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/);
+	if (!match) return { heading: null, rest: body };
+
+	const raw = match[1].replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, display?: string) => display || target.split("/").pop() || target);
+	const heading = markdownToPlainText(raw).trim();
+	if (!heading) return { heading: null, rest: body };
+
+	const rest = body.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+	return { heading, rest };
 }
 
 /** `hub_tags` as a clean list, whichever YAML shape it arrived in. */
@@ -149,7 +224,8 @@ export class Publisher {
 				return;
 			}
 
-			const draft = await this.prepare(client, file);
+			const pubUrl = String(publication.value?.url ?? "").trim().replace(/\/+$/, "");
+			const draft = await this.prepare(client, file, pubUrl);
 			new PreviewModal(this.app, draft, publication, () => void this.send(client, file, draft)).open();
 		} catch (error) {
 			fail("could not prepare the publish", error);
@@ -157,25 +233,35 @@ export class Publisher {
 	}
 
 	/** Everything the preview shows, worked out before anything is sent. */
-	private async prepare(client: PdsClient, file: TFile): Promise<Draft> {
+	private async prepare(client: PdsClient, file: TFile, pubUrl: string): Promise<Draft> {
 		const settings = this.settings();
 		const fm = frontmatterOf(this.app, file);
 		const rkey = str(fm.rkey);
 
 		const content = await this.app.vault.read(file);
 		const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-		const { text: markdown, references } = transformObsidianMarkdown(body, this.wikilinkResolver(client, file));
+
+		// Fix 4: the opening heading becomes the title and leaves the text.
+		const { heading, rest } = splitLeadingHeading(body);
+		const { text: markdown, references } = transformObsidianMarkdown(rest, this.wikilinkResolver(client, file, pubUrl));
 
 		let existing: ListedRecord | null = null;
 		if (rkey) existing = await client.getDocument(rkey);
+
+		// Fix 2: a version label is not a summary.
+		const rawDescription = str(fm.description);
+		const droppedDescription = isVersionLabel(rawDescription) ? rawDescription : "";
 
 		return {
 			file,
 			rkey,
 			existing,
-			title: str(fm.title) || file.basename,
+			title: heading || str(fm.title) || file.basename,
+			titleSource: heading ? "heading" : str(fm.title) ? "frontmatter" : "filename",
 			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
-			description: str(fm.description),
+			description: droppedDescription ? "" : rawDescription,
+			droppedDescription,
+			date: chooseDate(fm.published_at, str(existing?.value?.publishedAt), new Date().toISOString()),
 			tags: hubTags(fm),
 			markdown,
 			references,
@@ -187,8 +273,12 @@ export class Publisher {
 	 * Mathew's choice 4: a link becomes a link only when its target could
 	 * itself be published (inside the fence, `publish: true`). Anything else is
 	 * left as plain text, so no page ever points at a note outside the fence.
+	 *
+	 * Batch 2a, fix 3: the link is the full address (publication address plus
+	 * path), not a bare path, which other readers resolve against themselves.
+	 * Only if the publication has no address does it fall back to the path.
 	 */
-	private wikilinkResolver(client: PdsClient, from: TFile): WikilinkResolver {
+	private wikilinkResolver(client: PdsClient, from: TFile, pubUrl: string): WikilinkResolver {
 		return (target: string) => {
 			const linkpath = target.split("#")[0] ?? target;
 			const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, from.path);
@@ -196,8 +286,9 @@ export class Publisher {
 
 			const fm = frontmatterOf(this.app, dest);
 			const rkey = str(fm.rkey);
+			const path = deriveDocumentPath(dest.path, this.settings().siteFolder, str(fm.slug) || undefined);
 			return {
-				path: deriveDocumentPath(dest.path, this.settings().siteFolder, str(fm.slug) || undefined),
+				path: pubUrl ? `${pubUrl}${path}` : path,
 				uri: rkey ? `at://${client.did}/${DOCUMENT_COLLECTION}/${rkey}` : undefined,
 			};
 		};
@@ -225,8 +316,9 @@ export class Publisher {
 				path: draft.path,
 				description: draft.description || undefined,
 				tags: draft.tags,
-				// A republish keeps the original date (test T3).
-				publishedAt: str(draft.existing?.value?.publishedAt) || now,
+				// Batch 2a, fix 1: published_at, else the existing record's date
+				// (test T3), else now.
+				publishedAt: draft.date.publishedAt,
 				updatedAt: draft.rkey ? now : undefined,
 				markdown: draft.markdown,
 				plainText: markdownToPlainText(draft.markdown),
@@ -238,10 +330,12 @@ export class Publisher {
 				? await client.updateDocument(draft.rkey, record)
 				: await client.createDocument(record);
 
-			// "On publish, only `publish` and `rkey` change" (hub item field set).
+			// On publish only `rkey` changes, plus `published_at` when the note
+			// had none (batch 2a, fix 1) — written as a bare date, like the rest.
 			const rkey = client.rkey(ref.uri);
 			await this.app.fileManager.processFrontMatter(file, (fm) => {
 				fm.rkey = rkey;
+				if (draft.date.writeBack) fm.published_at = draft.date.publishedAt.slice(0, 10);
 			});
 
 			new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}".`);
@@ -295,8 +389,12 @@ interface Draft {
 	rkey: string;
 	existing: ListedRecord | null;
 	title: string;
+	titleSource: "heading" | "frontmatter" | "filename";
 	path: string;
 	description: string;
+	/** The note's description when it was left out as a version label. */
+	droppedDescription: string;
+	date: ChosenDate;
 	tags: string[];
 	markdown: string;
 	references: Array<{ uri: string }>;
@@ -337,16 +435,32 @@ class PreviewModal extends Modal {
 
 		contentEl.createEl("h3", { text: d.rkey ? "Update this item?" : "Publish this item?" });
 
-		row(contentEl, "Title", d.title);
+		const titleFrom =
+			d.titleSource === "heading"
+				? "the text's first heading, which is taken out of the published text"
+				: d.titleSource === "frontmatter"
+					? "the frontmatter title: the text doesn't open with a # heading"
+					: "the file name: no heading and no title";
+		row(contentEl, "Title", `${d.title} (from ${titleFrom})`, d.titleSource === "filename");
 		row(contentEl, "Publication", pubUrl ? `${pubName} (${pubUrl})` : pubName);
 		row(contentEl, "Address", pubUrl ? `${pubUrl}${d.path}` : d.path);
 
 		if (!d.rkey) row(contentEl, "What happens", "A new record is created on your PDS.");
-		else if (d.existing) row(contentEl, "What happens", "The existing record is updated. Its original publication date is kept.");
-		else row(contentEl, "What happens", "This note has an rkey, but that record isn't on your PDS. It will be recreated under the same rkey, with today's date.", true);
+		else if (d.existing) row(contentEl, "What happens", "The existing record is updated.");
+		else row(contentEl, "What happens", "This note has an rkey, but that record isn't on your PDS. It will be recreated under the same rkey.", true);
+
+		const day = d.date.publishedAt.slice(0, 10);
+		if (d.date.source === "published_at") row(contentEl, "Date", `${day} (from published_at)`);
+		else {
+			const from = d.date.source === "existing record" ? "the record already on your PDS" : "today";
+			row(contentEl, "Date", `${day}, from ${from}. Written into the note as published_at, so it won't change again.`, d.date.source === "now" && !!d.rkey);
+		}
+		if (d.date.unreadable) row(contentEl, "published_at", `"${d.date.unreadable}" isn't a date HubManager can read, so it will be replaced.`, true);
 
 		row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
-		row(contentEl, "Description", d.description || "none");
+		if (d.droppedDescription)
+			row(contentEl, "Description", `none. "${d.droppedDescription}" is a version number, not a summary, so it's left out. Your note isn't changed.`, true);
+		else row(contentEl, "Description", d.description || "none");
 
 		const cover = d.cover;
 		if (cover.kind === "none") row(contentEl, "Cover image", "none");
@@ -360,7 +474,8 @@ class PreviewModal extends Modal {
 			);
 		else row(contentEl, "Cover image", `${cover.cover.file.name}, ${formatBytes(cover.cover.originalBytes)}`);
 
-		if (d.references.length) row(contentEl, "Links to other published items", String(d.references.length));
+		if (d.references.length)
+			row(contentEl, "Links to other published items", `${d.references.length}${pubUrl ? `, as full addresses on ${pubUrl}` : ""}`);
 
 		const note = contentEl.createEl("p", {
 			text: "Embedded images (![[…]]) in the text are not published yet, and links to notes that aren't published become plain text.",
