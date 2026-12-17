@@ -150,6 +150,35 @@ export class PdsClient {
 		return result.blob as unknown as BlobRef;
 	}
 
+	// ── Any collection (batch 2b: sidecars, Semble cards) ───────────────────
+
+	/** Create or replace a record under a key HubManager chose. */
+	async putRecordAt(collection: string, rkey: string, record: Record<string, unknown>): Promise<RecordRef> {
+		const { uri, cid } = await ok(
+			this.rpc.post("com.atproto.repo.putRecord", {
+				input: {
+					repo: this.did,
+					collection: collection as `${string}.${string}.${string}`,
+					rkey,
+					record,
+				},
+			}),
+		);
+		return { uri, cid };
+	}
+
+	async deleteRecordAt(collection: string, rkey: string): Promise<void> {
+		await ok(
+			this.rpc.post("com.atproto.repo.deleteRecord", {
+				input: { repo: this.did, collection: collection as `${string}.${string}.${string}`, rkey },
+			}),
+		);
+	}
+
+	async getRecordAt(collection: string, rkey: string): Promise<ListedRecord | null> {
+		return this.getRecord(collection, rkey);
+	}
+
 	// ── Shared ────────────────────────────────────────────────────────────
 
 	private async getRecord(collection: string, rkey: string): Promise<ListedRecord | null> {
