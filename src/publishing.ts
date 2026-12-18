@@ -48,6 +48,13 @@
  * the text by its address on the PDS, and listed in the sidecar's `images`,
  * which is what keeps the PDS from deleting it.
  *
+ * Batch 2b, step 4: **Publish new version** (`publishNewVersionActive`). On a
+ * live note whose new version hasn't gone out (what *Create new version*
+ * leaves), the archived copy is published first, as a new record at its own
+ * address, the one door through the archive fence; then the live record is
+ * updated; the sidecars link them (`previous` / `current`). Plain "Publish
+ * hosted item" is hidden on such a note, so the old version can't be lost.
+ *
  * Desktop only: on a phone these commands don't appear (and there is no app
  * password there to use — see `credentials.ts`).
  */
@@ -59,7 +66,7 @@ import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replac
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
-import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION } from "./publish/sidecar";
+import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION, withPrevious } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
 import { HubManagerSettings } from "./types";
 
@@ -171,7 +178,56 @@ export function whyNotPublishable(app: App, settings: HubManagerSettings, file: 
 export function canPublish(app: App, settings: HubManagerSettings): boolean {
 	if (!Platform.isDesktopApp) return false;
 	const file = app.workspace.getActiveFile();
-	return !!file && whyNotPublishable(app, settings, file) === null;
+	// Step 4: a live note whose new version hasn't gone out uses "Publish new
+	// version" instead, so the old version isn't overwritten and lost.
+	return !!file && whyNotPublishable(app, settings, file) === null && pendingArchivedCopy(app, settings, file) === null;
+}
+
+// ── Step 4: publishing a new version ────────────────────────────────────
+
+/** The note a `previous_version` (or `current_version`) wikilink points at. */
+function linkedNote(app: App, from: TFile, value: unknown): TFile | null {
+	const link = str(value);
+	if (!link) return null;
+	const target = link.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
+	return target ? app.metadataCache.getFirstLinkpathDest(target, from.path) : null;
+}
+
+/**
+ * Why this archived copy may not go out through "Publish new version", or null
+ * when it may. The one door through the archive fence: a permanent hosted
+ * snapshot in the archive folder, never published. Its own `publish: false`
+ * is ignored, because *Create new version* always sets it; the live note's
+ * `publish: true` is the release gate for both.
+ */
+export function whyNotPublishableArchive(app: App, settings: HubManagerSettings, file: TFile): string | null {
+	if (file.extension !== "md") return "it isn't a note";
+	if (!isInside(file, settings.archiveFolder)) return `it isn't inside ${settings.archiveFolder}`;
+	const fm = frontmatterOf(app, file);
+	if (fm.source !== "hosted") return "it isn't marked source: hosted";
+	if (fm.permanent !== true) return "it isn't a permanent snapshot";
+	if (str(fm.rkey)) return "it's already published";
+	return null;
+}
+
+/**
+ * The archived copy waiting to go out before this live note's new version,
+ * or null. That's exactly what *Create new version* leaves behind: the live
+ * note has a record (rkey) still showing the old version, no `published_at`
+ * (moved to the copy), and a `previous_version` that has never been published.
+ */
+export function pendingArchivedCopy(app: App, settings: HubManagerSettings, file: TFile): TFile | null {
+	const fm = frontmatterOf(app, file);
+	if (!str(fm.rkey) || dateFromFrontmatter(fm.published_at) !== null) return null;
+	const previous = linkedNote(app, file, fm.previous_version);
+	if (!previous || whyNotPublishableArchive(app, settings, previous) !== null) return null;
+	return previous;
+}
+
+export function canPublishNewVersion(app: App, settings: HubManagerSettings): boolean {
+	if (!Platform.isDesktopApp) return false;
+	const file = app.workspace.getActiveFile();
+	return !!file && whyNotPublishable(app, settings, file) === null && pendingArchivedCopy(app, settings, file) !== null;
 }
 
 export function canUnpublish(app: App, settings: HubManagerSettings): boolean {
@@ -252,7 +308,7 @@ export class Publisher {
 	}
 
 	/** Everything the preview shows, worked out before anything is sent. */
-	private async prepare(client: PdsClient, file: TFile, pubUrl: string): Promise<Draft> {
+	private async prepare(client: PdsClient, file: TFile, pubUrl: string, opts: { archived?: boolean; currentUri?: string } = {}): Promise<Draft> {
 		const settings = this.settings();
 		const fm = frontmatterOf(this.app, file);
 		const rkey = str(fm.rkey);
@@ -285,9 +341,18 @@ export class Publisher {
 			quality: fm.quality,
 			version: fm.version,
 			previousUri: previous.uri,
+			currentUri: opts.currentUri,
+			permanent: opts.archived ? fm.permanent : undefined,
 			interimUrl: fm.interim_url,
 			now: new Date().toISOString(),
 		});
+
+		// Step 4: an archived copy's opening heading is the same as the current
+		// version's, so readers would show two identical titles. "(v2)" tells
+		// them apart, as the copy's frontmatter title already does.
+		let title = heading || str(fm.title) || file.basename;
+		const version = Number(fm.version);
+		if (opts.archived && heading && Number.isInteger(version) && !/\(v\d+\)\s*$/.test(title)) title = `${title} (v${version})`;
 
 		return {
 			file,
@@ -297,7 +362,7 @@ export class Publisher {
 			previousNote: previous.note,
 			pictures,
 			pictureProblems,
-			title: heading || str(fm.title) || file.basename,
+			title,
 			titleSource: heading ? "heading" : str(fm.title) ? "frontmatter" : "filename",
 			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
 			description: droppedDescription ? "" : rawDescription,
@@ -377,15 +442,13 @@ export class Publisher {
 
 	/**
 	 * The previous version's document address, when `previous_version` points
-	 * at a note that has been published. Archived copies can't be published
-	 * until step 4 ("Publish a new version"), so today this is usually empty,
-	 * and `note` says why for the preview.
+	 * at a note that has been published; otherwise `note` says why, for the
+	 * preview. Archived copies go out through "Publish new version" (step 4).
 	 */
 	private previousVersion(client: PdsClient, from: TFile, value: unknown): { uri?: string; note?: string } {
 		const link = str(value);
 		if (!link) return {};
-		const target = link.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
-		const dest = target ? this.app.metadataCache.getFirstLinkpathDest(target, from.path) : null;
+		const dest = linkedNote(this.app, from, value);
 		if (!dest) return { note: `previous_version "${link}" isn't a note in the vault, so no link to it` };
 		const rkey = str(frontmatterOf(this.app, dest).rkey);
 		if (!rkey) return { note: `the previous version (${dest.basename}) isn't published yet, so no link to it` };
@@ -395,13 +458,35 @@ export class Publisher {
 	private async send(client: PdsClient, file: TFile, draft: Draft): Promise<void> {
 		// Checked again here, after the preview: the note could have been moved
 		// or edited while the preview was open. The fence is not only a menu.
-		const reason = whyNotPublishable(this.app, this.settings(), file);
+		const reason = whyNotPublishable(this.app, this.settings(), file) ?? (pendingArchivedCopy(this.app, this.settings(), file) ? "its new version must go out with \"Publish new version\"" : null);
 		if (reason) {
 			new Notice(`HubManager: not published, because ${reason}.`);
 			return;
 		}
 
 		try {
+			const result = await this.publishOne(client, file, draft);
+			const verb = draft.rkey ? "updated" : "published";
+			if (result.sidecarError) fail(`"${draft.title}" was ${verb}, but its MyHub sidecar wasn't written. Publish it again to retry`, result.sidecarError);
+			else new Notice(`HubManager: ${verb} "${draft.title}", with its MyHub sidecar.`);
+		} catch (error) {
+			fail("publishing failed, and nothing was changed in the note", error);
+		}
+	}
+
+	/**
+	 * One note out: cover and pictures uploaded, the document written, the
+	 * note's rkey (and `published_at`, when new) written back, then the sidecar.
+	 * Throws if the document fails (nothing changed in the note). A sidecar
+	 * failure comes back as `sidecarError`: the document stands.
+	 */
+	private async publishOne(
+		client: PdsClient,
+		file: TFile,
+		draft: Draft,
+		previousUri?: string,
+	): Promise<{ uri: string; sidecarError?: unknown }> {
+		{
 			const coverImage =
 				draft.cover.kind === "ready"
 					? await client.uploadBlob(draft.cover.cover.data, draft.cover.cover.mimeType)
@@ -451,7 +536,8 @@ export class Publisher {
 			// "publish again", never a half-changed note.
 			try {
 				// The pictures go in the sidecar: it's what keeps them on the PDS.
-				const sidecar = { ...draft.sidecar.record, subject: ref.uri, updatedAt: new Date().toISOString() };
+				const base = previousUri ? withPrevious(draft.sidecar.record, previousUri) : draft.sidecar.record;
+				const sidecar = { ...base, subject: ref.uri, updatedAt: new Date().toISOString() };
 				if (pictureBlobs.length) {
 					sidecar.item = {
 						...sidecar.item,
@@ -464,14 +550,91 @@ export class Publisher {
 				}
 				await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
 			} catch (error) {
-				fail(`"${draft.title}" was ${draft.rkey ? "updated" : "published"}, but its MyHub sidecar wasn't written. Publish it again to retry`, error);
+				return { uri: ref.uri, sidecarError: error };
+			}
+			return { uri: ref.uri };
+		}
+	}
+
+	// ── Publish new version (step 4) ────────────────────────────────────
+
+	/**
+	 * The archived copy first, as a new record at its own address, with its
+	 * sidecar pointing at the current version; then the live note, updated in
+	 * place, its sidecar pointing back. If the copy fails, the live note isn't
+	 * touched, so the old version is never offline.
+	 */
+	async publishNewVersionActive(): Promise<void> {
+		const file = this.app.workspace.getActiveFile();
+		if (!file) return;
+		const settings = this.settings();
+
+		const reason = whyNotPublishable(this.app, settings, file);
+		const archived = pendingArchivedCopy(this.app, settings, file);
+		if (reason || !archived) {
+			new Notice(`HubManager: not published, because ${reason ?? "there's no unpublished archived version to keep online"}.`);
+			return;
+		}
+		if (!settings.publicationUri) {
+			new Notice("HubManager: choose a publication first.");
+			this.choosePublication(() => void this.publishNewVersionActive());
+			return;
+		}
+
+		try {
+			const client = await this.connect();
+			const publication = await client.getPublication(client.rkey(settings.publicationUri));
+			if (!publication) {
+				new Notice("HubManager: the chosen publication isn't on your PDS any more. Choose one again.");
+				this.choosePublication();
 				return;
 			}
+			const pubUrl = String(publication.value?.url ?? "").trim().replace(/\/+$/, "");
+			const liveUri = `at://${client.did}/${DOCUMENT_COLLECTION}/${str(frontmatterOf(this.app, file).rkey)}`;
 
-			new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}", with its MyHub sidecar.`);
+			const oldDraft = await this.prepare(client, archived, pubUrl, { archived: true, currentUri: liveUri });
+			const newDraft = await this.prepare(client, file, pubUrl);
+			new NewVersionModal(this.app, oldDraft, newDraft, publication, () => void this.sendNewVersion(client, file, archived, oldDraft, newDraft)).open();
 		} catch (error) {
-			fail("publishing failed, and nothing was changed in the note", error);
+			fail("could not prepare the publish", error);
 		}
+	}
+
+	private async sendNewVersion(client: PdsClient, file: TFile, archived: TFile, oldDraft: Draft, newDraft: Draft): Promise<void> {
+		// Checked again after the preview, as for an ordinary publish.
+		const settings = this.settings();
+		const reason =
+			whyNotPublishable(this.app, settings, file) ??
+			whyNotPublishableArchive(this.app, settings, archived) ??
+			(pendingArchivedCopy(this.app, settings, file)?.path === archived.path ? null : "the note changed while the preview was open");
+		if (reason) {
+			new Notice(`HubManager: not published, because ${reason}.`);
+			return;
+		}
+
+		let oldResult: { uri: string; sidecarError?: unknown };
+		try {
+			oldResult = await this.publishOne(client, archived, oldDraft);
+		} catch (error) {
+			fail(`the old version ("${oldDraft.title}") couldn't be published, so the new one wasn't sent either. Nothing changed`, error);
+			return;
+		}
+
+		let newResult: { uri: string; sidecarError?: unknown };
+		try {
+			newResult = await this.publishOne(client, file, newDraft, oldResult.uri);
+		} catch (error) {
+			fail(
+				`the old version is now at its own address, but the new version wasn't published. Run "Publish hosted item" on this note to retry`,
+				error,
+			);
+			return;
+		}
+
+		const missing = [oldResult.sidecarError ? "the old version's" : "", newResult.sidecarError ? "the new version's" : ""].filter(Boolean);
+		if (missing.length)
+			fail(`both versions are published, but ${missing.join(" and ")} MyHub sidecar wasn't written. Publish the new version again to retry`, oldResult.sidecarError ?? newResult.sidecarError);
+		else new Notice(`HubManager: published "${oldDraft.title}" at its own address, and updated "${newDraft.title}". Linked both ways.`);
 	}
 
 	// ── Unpublish ───────────────────────────────────────────────────────
@@ -568,6 +731,123 @@ function row(parent: HTMLElement, label: string, value: string, warn = false): v
 	if (warn) span.style.color = "var(--text-error)";
 }
 
+/** Every row the publish preview shows for one note. */
+function renderDraft(contentEl: HTMLElement, d: Draft, pubName: string, pubUrl: string, previousOverride?: string): void {
+	const titleFrom =
+		d.titleSource === "heading"
+			? "the text's first heading, which is taken out of the published text"
+			: d.titleSource === "frontmatter"
+				? "the frontmatter title: the text doesn't open with a # heading"
+				: "the file name: no heading and no title";
+	row(contentEl, "Title", `${d.title} (from ${titleFrom})`, d.titleSource === "filename");
+	row(contentEl, "Publication", pubUrl ? `${pubName} (${pubUrl})` : pubName);
+	row(contentEl, "Address", pubUrl ? `${pubUrl}${d.path}` : d.path);
+
+	if (!d.rkey) row(contentEl, "What happens", "A new record is created on your PDS.");
+	else if (d.existing) row(contentEl, "What happens", "The existing record is updated.");
+	else row(contentEl, "What happens", "This note has an rkey, but that record isn't on your PDS. It will be recreated under the same rkey.", true);
+
+	const day = d.date.publishedAt.slice(0, 10);
+	if (d.date.source === "published_at") row(contentEl, "Date", `${day} (from published_at)`);
+	else
+		row(
+			contentEl,
+			"Date",
+			`${day}, today: this version's first publish. Written into the note as published_at, so it won't change until the next new version.`,
+		);
+	if (d.date.unreadable) row(contentEl, "published_at", `"${d.date.unreadable}" isn't a date HubManager can read, so it will be replaced.`, true);
+
+	row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
+	if (d.droppedDescription)
+		row(contentEl, "Description", `none. "${d.droppedDescription}" is a version number, not a summary, so it's left out. Your note isn't changed.`, true);
+	else row(contentEl, "Description", d.description || "none");
+
+	const cover = d.cover;
+	if (cover.kind === "none") row(contentEl, "Cover image", "none");
+	else if (cover.kind === "missing") row(contentEl, "Cover image", `"${cover.given}" isn't in the vault. Publishing without a cover.`, true);
+	else if (cover.kind === "failed") row(contentEl, "Cover image", `${cover.file.name} is too big and ${cover.reason}. Publishing without a cover.`, true);
+	else if (cover.cover.shrunk)
+		row(
+			contentEl,
+			"Cover image",
+			`${cover.cover.file.name}, shrunk from ${formatBytes(cover.cover.originalBytes)} to ${formatBytes(cover.cover.data.byteLength)} for the upload. Your file isn't changed.`,
+		);
+	else row(contentEl, "Cover image", `${cover.cover.file.name}, ${formatBytes(cover.cover.originalBytes)}`);
+
+	if (d.references.length)
+		row(contentEl, "Links to other published items", `${d.references.length}${pubUrl ? `, as full addresses on ${pubUrl}` : ""}`);
+
+	row(contentEl, "MyHub sidecar", `${d.sidecar.summary.join("; ")}. Written under the same key, after the document.`);
+	for (const warning of d.sidecar.warnings) row(contentEl, "Left out of the sidecar", warning, true);
+	if (previousOverride) row(contentEl, "Previous version", previousOverride);
+	else if (d.previousNote) row(contentEl, "Previous version", d.previousNote);
+
+	if (d.pictures.length) {
+		const shrunk = d.pictures.filter((p) => p.prepared.shrunk).length;
+		const list = d.pictures.map((p) => (p.prepared.shrunk ? `${p.name} (shrunk from ${formatBytes(p.prepared.originalBytes)})` : p.name));
+		row(
+			contentEl,
+			"Pictures in the text",
+			`${d.pictures.length}: ${list.join(", ")}. Uploaded to your PDS, kept there by the sidecar, linked from the text${shrunk ? "; shrunk copies only, your files aren't changed" : ""}.`,
+		);
+	} else row(contentEl, "Pictures in the text", "none");
+	for (const problem of d.pictureProblems) row(contentEl, "Picture left out", problem, true);
+}
+
+/**
+ * Step 4: both versions, in the order they go out. Nothing is sent until you
+ * click; if the old version fails, the new one isn't sent.
+ */
+class NewVersionModal extends Modal {
+	constructor(
+		app: App,
+		private oldDraft: Draft,
+		private newDraft: Draft,
+		private publication: ListedRecord,
+		private onConfirm: () => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		const pubName = String(this.publication.value?.name ?? "(no name)");
+		const pubUrl = String(this.publication.value?.url ?? "").replace(/\/+$/, "");
+		const oldAddress = pubUrl ? `${pubUrl}${this.oldDraft.path}` : this.oldDraft.path;
+
+		contentEl.createEl("h3", { text: "Publish the new version, keeping the old one online?" });
+		contentEl.createEl("p", {
+			text: "Two steps, in this order. First the old version goes out as a new record at its own address, so it stays readable. Then this note's record is updated with the new version, and each links to the other. If the first step fails, the second doesn't happen.",
+		});
+
+		contentEl.createEl("h4", { text: "1. The old version, at its own address" });
+		renderDraft(contentEl, this.oldDraft, pubName, pubUrl);
+		contentEl.createEl("h4", { text: "2. The new version, replacing it at the usual address" });
+		renderDraft(contentEl, this.newDraft, pubName, pubUrl, `the old version, published in step 1 at ${oldAddress}`);
+
+		const note = contentEl.createEl("p", {
+			text: "Embedded notes (![[note]]) are left out, and links to notes that aren't published become plain text.",
+		});
+		note.style.color = "var(--text-muted)";
+
+		new Setting(contentEl)
+			.addButton((button) =>
+				button
+					.setButtonText("Publish both")
+					.setCta()
+					.onClick(() => {
+						this.close();
+						this.onConfirm();
+					}),
+			)
+			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.close()));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
 /** What will be sent, and where. Nothing goes until you click Publish. */
 class PreviewModal extends Modal {
 	constructor(
@@ -586,65 +866,7 @@ class PreviewModal extends Modal {
 		const pubUrl = String(this.publication.value?.url ?? "").replace(/\/+$/, "");
 
 		contentEl.createEl("h3", { text: d.rkey ? "Update this item?" : "Publish this item?" });
-
-		const titleFrom =
-			d.titleSource === "heading"
-				? "the text's first heading, which is taken out of the published text"
-				: d.titleSource === "frontmatter"
-					? "the frontmatter title: the text doesn't open with a # heading"
-					: "the file name: no heading and no title";
-		row(contentEl, "Title", `${d.title} (from ${titleFrom})`, d.titleSource === "filename");
-		row(contentEl, "Publication", pubUrl ? `${pubName} (${pubUrl})` : pubName);
-		row(contentEl, "Address", pubUrl ? `${pubUrl}${d.path}` : d.path);
-
-		if (!d.rkey) row(contentEl, "What happens", "A new record is created on your PDS.");
-		else if (d.existing) row(contentEl, "What happens", "The existing record is updated.");
-		else row(contentEl, "What happens", "This note has an rkey, but that record isn't on your PDS. It will be recreated under the same rkey.", true);
-
-		const day = d.date.publishedAt.slice(0, 10);
-		if (d.date.source === "published_at") row(contentEl, "Date", `${day} (from published_at)`);
-		else
-			row(
-				contentEl,
-				"Date",
-				`${day}, today: this version's first publish. Written into the note as published_at, so it won't change until the next new version.`,
-			);
-		if (d.date.unreadable) row(contentEl, "published_at", `"${d.date.unreadable}" isn't a date HubManager can read, so it will be replaced.`, true);
-
-		row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
-		if (d.droppedDescription)
-			row(contentEl, "Description", `none. "${d.droppedDescription}" is a version number, not a summary, so it's left out. Your note isn't changed.`, true);
-		else row(contentEl, "Description", d.description || "none");
-
-		const cover = d.cover;
-		if (cover.kind === "none") row(contentEl, "Cover image", "none");
-		else if (cover.kind === "missing") row(contentEl, "Cover image", `"${cover.given}" isn't in the vault. Publishing without a cover.`, true);
-		else if (cover.kind === "failed") row(contentEl, "Cover image", `${cover.file.name} is too big and ${cover.reason}. Publishing without a cover.`, true);
-		else if (cover.cover.shrunk)
-			row(
-				contentEl,
-				"Cover image",
-				`${cover.cover.file.name}, shrunk from ${formatBytes(cover.cover.originalBytes)} to ${formatBytes(cover.cover.data.byteLength)} for the upload. Your file isn't changed.`,
-			);
-		else row(contentEl, "Cover image", `${cover.cover.file.name}, ${formatBytes(cover.cover.originalBytes)}`);
-
-		if (d.references.length)
-			row(contentEl, "Links to other published items", `${d.references.length}${pubUrl ? `, as full addresses on ${pubUrl}` : ""}`);
-
-		row(contentEl, "MyHub sidecar", `${d.sidecar.summary.join("; ")}. Written under the same key, after the document.`);
-		for (const warning of d.sidecar.warnings) row(contentEl, "Left out of the sidecar", warning, true);
-		if (d.previousNote) row(contentEl, "Previous version", d.previousNote);
-
-		if (d.pictures.length) {
-			const shrunk = d.pictures.filter((p) => p.prepared.shrunk).length;
-			const list = d.pictures.map((p) => (p.prepared.shrunk ? `${p.name} (shrunk from ${formatBytes(p.prepared.originalBytes)})` : p.name));
-			row(
-				contentEl,
-				"Pictures in the text",
-				`${d.pictures.length}: ${list.join(", ")}. Uploaded to your PDS, kept there by the sidecar, linked from the text${shrunk ? "; shrunk copies only, your files aren't changed" : ""}.`,
-			);
-		} else row(contentEl, "Pictures in the text", "none");
-		for (const problem of d.pictureProblems) row(contentEl, "Picture left out", problem, true);
+		renderDraft(contentEl, d, pubName, pubUrl);
 
 		const note = contentEl.createEl("p", {
 			text: "Embedded notes (![[note]]) are left out, and links to notes that aren't published become plain text.",

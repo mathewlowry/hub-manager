@@ -27,7 +27,7 @@ import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
-import { canPublish, canUnpublish, Publisher } from "./publishing";
+import { canPublish, canPublishNewVersion, canUnpublish, Publisher } from "./publishing";
 import { HubManagerSettingTab } from "./settingsTab";
 import { HubTagSuggest } from "./tagSuggest";
 import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
@@ -119,6 +119,19 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canPublish(this.app, this.settings)) return false;
 				if (!checking) void this.publisher.publishActive();
+				return true;
+			},
+		});
+
+		// Step 4 (0.13.0): on a live note whose new version hasn't gone out,
+		// this replaces "Publish hosted item": the old version goes out first,
+		// at its own address, so it isn't lost.
+		this.addCommand({
+			id: "publish-new-version",
+			name: "Publish new version",
+			checkCallback: (checking) => {
+				if (!canPublishNewVersion(this.app, this.settings)) return false;
+				if (!checking) void this.publisher.publishNewVersionActive();
 				return true;
 			},
 		});

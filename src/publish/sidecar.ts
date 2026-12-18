@@ -34,6 +34,10 @@ export interface SidecarInput {
 	version: unknown;
 	/** The previous version's document address, when it's published. */
 	previousUri?: string;
+	/** On an archived version (step 4): the current version's document address. */
+	currentUri?: string;
+	/** `permanent: true` on an archived version. */
+	permanent?: unknown;
 	/** `interim_url`: where the item is live today, outside the PDS. */
 	interimUrl: unknown;
 	now: string;
@@ -46,7 +50,7 @@ export interface SidecarRecord {
 		source: "hosted";
 		classification?: Array<{ vocabulary: string; value: string }>;
 		rating?: { scale: string; label: string; rank: number };
-		versions?: { number?: number; previous?: string };
+		versions?: { number?: number; permanent?: boolean; previous?: string; current?: string };
 		/** Pictures inside the text (step 3), added at send time after upload. */
 		images?: Array<{ name: string; image: BlobRef; alt?: string }>;
 	};
@@ -64,6 +68,11 @@ export interface BuiltSidecar {
 
 function text(value: unknown): string {
 	return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+}
+
+/** Step 4: the previous version became known after the sidecar was built. */
+export function withPrevious(record: SidecarRecord, previousUri: string): SidecarRecord {
+	return { ...record, item: { ...record.item, versions: { ...record.item.versions, previous: previousUri } } };
 }
 
 export function buildSidecar(input: SidecarInput): BuiltSidecar {
@@ -106,10 +115,17 @@ export function buildSidecar(input: SidecarInput): BuiltSidecar {
 		if (Number.isInteger(n) && n >= 1) versions.number = n;
 		else warnings.push(`version "${raw}" isn't a whole number from 1, so it's left out`);
 	}
+	if (input.permanent === true) versions.permanent = true;
 	if (input.previousUri) versions.previous = input.previousUri;
-	if (versions.number !== undefined || versions.previous) {
+	if (input.currentUri) versions.current = input.currentUri;
+	if (versions.number !== undefined || versions.previous || versions.current || versions.permanent) {
 		record.item.versions = versions;
-		const parts = [versions.number !== undefined ? `version ${versions.number}` : "", versions.previous ? "linked to the previous version" : ""];
+		const parts = [
+			versions.number !== undefined ? `version ${versions.number}` : "",
+			versions.permanent ? "permanent" : "",
+			versions.previous ? "linked to the previous version" : "",
+			versions.current ? "linked to the current version" : "",
+		];
 		summary.push(parts.filter(Boolean).join(", "));
 	}
 
