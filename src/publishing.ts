@@ -43,16 +43,22 @@
  * goes first: if the sidecar then fails, the document stands, the note keeps
  * its rkey, and publishing again writes the sidecar.
  *
+ * Batch 2b, step 3: **pictures inside the text** (`publish/images.ts`). Each
+ * `![[picture.png]]` is uploaded (shrunk to fit, like the cover), linked from
+ * the text by its address on the PDS, and listed in the sidecar's `images`,
+ * which is what keeps the PDS from deleting it.
+ *
  * Desktop only: on a phone these commands don't appear (and there is no app
  * password there to use — see `credentials.ts`).
  */
 
 import { App, Modal, Notice, Platform, Setting, TFile } from "obsidian";
 import { loadAppPassword } from "./credentials";
-import { CoverResult, formatBytes, prepareCover } from "./coverUpload";
+import { CoverResult, formatBytes, prepareCover, prepareImageFile, PreparedCover } from "./coverUpload";
+import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replaceImageEmbeds } from "./publish/images";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
-import { buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
+import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
 import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
 import { HubManagerSettings } from "./types";
@@ -256,7 +262,12 @@ export class Publisher {
 
 		// Fix 4: the opening heading becomes the title and leaves the text.
 		const { heading, rest } = splitLeadingHeading(body);
-		const { text: markdown, references } = transformObsidianMarkdown(rest, this.wikilinkResolver(client, file, pubUrl));
+
+		// Step 2b.3: pictures inside the text become placeholders here, real
+		// addresses once uploaded (send).
+		const { pictures, pictureProblems, indexOf } = await this.preparePictures(file, findImageEmbeds(rest));
+		const withPictures = replaceImageEmbeds(rest, findImageEmbeds(rest), indexOf);
+		const { text: markdown, references } = transformObsidianMarkdown(withPictures, this.wikilinkResolver(client, file, pubUrl));
 
 		let existing: ListedRecord | null = null;
 		if (rkey) existing = await client.getDocument(rkey);
@@ -284,6 +295,8 @@ export class Publisher {
 			existing,
 			sidecar,
 			previousNote: previous.note,
+			pictures,
+			pictureProblems,
 			title: heading || str(fm.title) || file.basename,
 			titleSource: heading ? "heading" : str(fm.title) ? "frontmatter" : "filename",
 			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
@@ -323,6 +336,46 @@ export class Publisher {
 	}
 
 	/**
+	 * Step 2b.3: each distinct picture embedded in the text, found in the vault
+	 * and made ready to upload. A picture that can't be found or shrunk is left
+	 * out of the text, and the preview says so. Past the lexicon's limit of
+	 * MAX_IMAGES, the rest are left out too.
+	 */
+	private async preparePictures(
+		file: TFile,
+		embeds: ImageEmbed[],
+	): Promise<{ pictures: Picture[]; pictureProblems: string[]; indexOf: (embed: ImageEmbed) => number | null }> {
+		const pictures: Picture[] = [];
+		const pictureProblems: string[] = [];
+		const byTarget = new Map<string, number | null>();
+
+		for (const embed of embeds) {
+			if (byTarget.has(embed.target)) continue;
+			const dest = this.app.metadataCache.getFirstLinkpathDest(embed.target, file.path);
+			if (!dest) {
+				pictureProblems.push(`${embed.target} isn't in the vault`);
+				byTarget.set(embed.target, null);
+				continue;
+			}
+			if (pictures.length >= MAX_IMAGES) {
+				pictureProblems.push(`${embed.target}: more than ${MAX_IMAGES} pictures, the limit`);
+				byTarget.set(embed.target, null);
+				continue;
+			}
+			const prepared = await prepareImageFile(this.app, dest);
+			if (prepared.kind === "failed") {
+				pictureProblems.push(`${dest.name} is too big and ${prepared.reason}`);
+				byTarget.set(embed.target, null);
+				continue;
+			}
+			byTarget.set(embed.target, pictures.length);
+			pictures.push({ name: embed.target, alt: embed.alt, prepared: prepared.cover });
+		}
+
+		return { pictures, pictureProblems, indexOf: (embed) => byTarget.get(embed.target) ?? null };
+	}
+
+	/**
 	 * The previous version's document address, when `previous_version` points
 	 * at a note that has been published. Archived copies can't be published
 	 * until step 4 ("Publish a new version"), so today this is usually empty,
@@ -354,6 +407,17 @@ export class Publisher {
 					? await client.uploadBlob(draft.cover.cover.data, draft.cover.cover.mimeType)
 					: undefined;
 
+			// Step 2b.3: upload the pictures, then put their addresses in the text.
+			// Same picture, same bytes: the PDS stores it once, however often it's sent.
+			const pictureBlobs: BlobRef[] = [];
+			for (const picture of draft.pictures) {
+				pictureBlobs.push(await client.uploadBlob(picture.prepared.data, picture.prepared.mimeType));
+			}
+			const markdown = fillImageUrls(
+				draft.markdown,
+				pictureBlobs.map((blob) => blobUrl(client.pdsUrl, client.did, blob.ref.$link)),
+			);
+
 			const now = new Date().toISOString();
 			const record: DocumentRecord = buildDocumentRecord({
 				siteUri: this.settings().publicationUri,
@@ -364,8 +428,8 @@ export class Publisher {
 				// Batch 2a, fix 1: published_at, else now (see chooseDate).
 				publishedAt: draft.date.publishedAt,
 				updatedAt: draft.rkey ? now : undefined,
-				markdown: draft.markdown,
-				plainText: markdownToPlainText(draft.markdown),
+				markdown,
+				plainText: markdownToPlainText(markdown),
 				coverImage,
 				references: draft.references,
 			});
@@ -386,7 +450,18 @@ export class Publisher {
 			// already out and the note updated, so a failure here only means
 			// "publish again", never a half-changed note.
 			try {
+				// The pictures go in the sidecar: it's what keeps them on the PDS.
 				const sidecar = { ...draft.sidecar.record, subject: ref.uri, updatedAt: new Date().toISOString() };
+				if (pictureBlobs.length) {
+					sidecar.item = {
+						...sidecar.item,
+						images: draft.pictures.map((picture, i) => ({
+							name: picture.name,
+							image: pictureBlobs[i],
+							...(picture.alt ? { alt: picture.alt } : {}),
+						})),
+					};
+				}
 				await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
 			} catch (error) {
 				fail(`"${draft.title}" was ${draft.rkey ? "updated" : "published"}, but its MyHub sidecar wasn't written. Publish it again to retry`, error);
@@ -454,6 +529,10 @@ interface Draft {
 	sidecar: BuiltSidecar;
 	/** Why the previous version isn't linked, when it isn't. */
 	previousNote?: string;
+	/** Pictures inside the text, ready to upload, in placeholder order. */
+	pictures: Picture[];
+	/** Pictures left out of the text, and why. */
+	pictureProblems: string[];
 	title: string;
 	titleSource: "heading" | "frontmatter" | "filename";
 	path: string;
@@ -465,6 +544,13 @@ interface Draft {
 	markdown: string;
 	references: Array<{ uri: string }>;
 	cover: CoverResult;
+}
+
+interface Picture {
+	/** As written in the embed, e.g. `diagram.png`: the sidecar's `name`. */
+	name: string;
+	alt: string;
+	prepared: PreparedCover;
 }
 
 function fail(what: string, error: unknown): void {
@@ -549,8 +635,19 @@ class PreviewModal extends Modal {
 		for (const warning of d.sidecar.warnings) row(contentEl, "Left out of the sidecar", warning, true);
 		if (d.previousNote) row(contentEl, "Previous version", d.previousNote);
 
+		if (d.pictures.length) {
+			const shrunk = d.pictures.filter((p) => p.prepared.shrunk).length;
+			const list = d.pictures.map((p) => (p.prepared.shrunk ? `${p.name} (shrunk from ${formatBytes(p.prepared.originalBytes)})` : p.name));
+			row(
+				contentEl,
+				"Pictures in the text",
+				`${d.pictures.length}: ${list.join(", ")}. Uploaded to your PDS, kept there by the sidecar, linked from the text${shrunk ? "; shrunk copies only, your files aren't changed" : ""}.`,
+			);
+		} else row(contentEl, "Pictures in the text", "none");
+		for (const problem of d.pictureProblems) row(contentEl, "Picture left out", problem, true);
+
 		const note = contentEl.createEl("p", {
-			text: "Embedded images (![[…]]) in the text are not published yet, and links to notes that aren't published become plain text.",
+			text: "Embedded notes (![[note]]) are left out, and links to notes that aren't published become plain text.",
 		});
 		note.style.color = "var(--text-muted)";
 
@@ -586,7 +683,7 @@ class UnpublishModal extends Modal {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Unpublish this item?" });
 		contentEl.createEl("p", {
-			text: "This deletes its record and its MyHub sidecar from your PDS straight away. Its page stops working, and anything linking to the record breaks.",
+			text: "This deletes its record and its MyHub sidecar from your PDS straight away, and the PDS then clears away its pictures. Its page stops working, and anything linking to the record breaks.",
 		});
 		contentEl.createEl("p", {
 			text: "Publishing it again later makes a new record, not the old one back. The note itself stays in your vault, unchanged apart from losing its rkey.",

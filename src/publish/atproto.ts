@@ -43,10 +43,17 @@ export class PdsClient {
 	private manager!: CredentialManager;
 	private rpc!: Client;
 	private _did!: Did;
+	private _pdsUrl = "";
 
 	get did(): Did {
 		if (!this._did) throw new Error("Not logged in to the PDS yet.");
 		return this._did;
+	}
+
+	/** The PDS's address, for links to pictures stored there (batch 2b step 3). */
+	get pdsUrl(): string {
+		if (!this._pdsUrl) throw new Error("Not logged in to the PDS yet.");
+		return this._pdsUrl;
 	}
 
 	/**
@@ -68,6 +75,7 @@ export class PdsClient {
 		this.rpc = new Client({ handler: this.manager });
 		const session = await this.manager.login({ identifier, password });
 		this._did = (did || session.did) as Did;
+		this._pdsUrl = pds.replace(/\/+$/, "");
 	}
 
 	// ── Publications ──────────────────────────────────────────────────────

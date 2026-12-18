@@ -6,7 +6,9 @@
  * Copyright (c) 2025 SootyOwl. MIT licence: see LICENSE-obsidian-standard-site.
  *
  * What it does, confirmed on a real PDS by the throwaway-post test (2026-12-05):
- * `%%comments%%` removed, `==highlights==` → `<mark>`, `![[embeds]]` dropped,
+ * `%%comments%%` removed, `==highlights==` → `<mark>`, `![[embeds]]` dropped
+ * (HubManager 0.12.0 turns picture embeds into Markdown images *before* this
+ * runs, in `publishing.ts`, so only embedded notes and missing pictures go),
  * callout titles bolded, and a `[[wikilink]]` becomes a markdown link when the
  * resolver knows the target — otherwise just its text. **Which targets the
  * resolver knows is HubManager's decision, not this file's**: see

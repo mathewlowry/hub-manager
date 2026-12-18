@@ -10,6 +10,8 @@
  * values in, so this can be checked by a script.
  */
 
+import type { BlobRef } from "./record";
+
 export const SIDECAR_COLLECTION = "ai.myhub.sidecar";
 export const HUB_TYPES = "ai.myhub.defs#hubTypes";
 export const QUALITY_SCALE = "ai.myhub.defs#quality";
@@ -45,6 +47,8 @@ export interface SidecarRecord {
 		classification?: Array<{ vocabulary: string; value: string }>;
 		rating?: { scale: string; label: string; rank: number };
 		versions?: { number?: number; previous?: string };
+		/** Pictures inside the text (step 3), added at send time after upload. */
+		images?: Array<{ name: string; image: BlobRef; alt?: string }>;
 	};
 	legacy?: string[];
 	updatedAt: string;

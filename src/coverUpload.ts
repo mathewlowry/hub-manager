@@ -59,7 +59,15 @@ export async function prepareCover(app: App, coverImage: unknown, sourcePath: st
 
 	const file = findCover(app, coverImage, sourcePath);
 	if (!file) return { kind: "missing", given: coverImage };
+	return prepareImageFile(app, file);
+}
 
+/**
+ * Any picture in the vault, ready to upload: as it is when it fits, else a
+ * shrunk copy in memory. Used for the cover and, from batch 2b step 3, for
+ * pictures inside the text. The file in the vault is never changed.
+ */
+export async function prepareImageFile(app: App, file: TFile): Promise<Exclude<CoverResult, { kind: "none" } | { kind: "missing" }>> {
 	const original = new Uint8Array(await app.vault.readBinary(file));
 	const mimeType = MIME[file.extension.toLowerCase()] ?? "application/octet-stream";
 
