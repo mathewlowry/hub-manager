@@ -37,6 +37,12 @@
  *    the record's title and is taken out of the published text, so readers
  *    don't show it twice. Otherwise the frontmatter `title` is used.
  *
+ * Batch 2b, step 2: **the MyHub sidecar** (`publish/sidecar.ts`). Every
+ * publish also writes an `ai.myhub.sidecar` record under the document's key
+ * (Type, The Best, version, old address); unpublish deletes it. The document
+ * goes first: if the sidecar then fails, the document stands, the note keeps
+ * its rkey, and publishing again writes the sidecar.
+ *
  * Desktop only: on a phone these commands don't appear (and there is no app
  * password there to use — see `credentials.ts`).
  */
@@ -47,6 +53,7 @@ import { CoverResult, formatBytes, prepareCover } from "./coverUpload";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
+import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
 import { HubManagerSettings } from "./types";
 
@@ -258,10 +265,25 @@ export class Publisher {
 		const rawDescription = str(fm.description);
 		const droppedDescription = isVersionLabel(rawDescription) ? rawDescription : "";
 
+		// Step 2b.2: the sidecar, built now so the preview can show it. Its
+		// subject and date are filled in again at send time.
+		const previous = this.previousVersion(client, file, fm.previous_version);
+		const sidecar = buildSidecar({
+			subject: rkey ? `at://${client.did}/${DOCUMENT_COLLECTION}/${rkey}` : `at://${client.did}/${DOCUMENT_COLLECTION}/(new)`,
+			type: fm.type,
+			quality: fm.quality,
+			version: fm.version,
+			previousUri: previous.uri,
+			interimUrl: fm.interim_url,
+			now: new Date().toISOString(),
+		});
+
 		return {
 			file,
 			rkey,
 			existing,
+			sidecar,
+			previousNote: previous.note,
 			title: heading || str(fm.title) || file.basename,
 			titleSource: heading ? "heading" : str(fm.title) ? "frontmatter" : "filename",
 			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
@@ -298,6 +320,23 @@ export class Publisher {
 				uri: rkey ? `at://${client.did}/${DOCUMENT_COLLECTION}/${rkey}` : undefined,
 			};
 		};
+	}
+
+	/**
+	 * The previous version's document address, when `previous_version` points
+	 * at a note that has been published. Archived copies can't be published
+	 * until step 4 ("Publish a new version"), so today this is usually empty,
+	 * and `note` says why for the preview.
+	 */
+	private previousVersion(client: PdsClient, from: TFile, value: unknown): { uri?: string; note?: string } {
+		const link = str(value);
+		if (!link) return {};
+		const target = link.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
+		const dest = target ? this.app.metadataCache.getFirstLinkpathDest(target, from.path) : null;
+		if (!dest) return { note: `previous_version "${link}" isn't a note in the vault, so no link to it` };
+		const rkey = str(frontmatterOf(this.app, dest).rkey);
+		if (!rkey) return { note: `the previous version (${dest.basename}) isn't published yet, so no link to it` };
+		return { uri: `at://${client.did}/${DOCUMENT_COLLECTION}/${rkey}` };
 	}
 
 	private async send(client: PdsClient, file: TFile, draft: Draft): Promise<void> {
@@ -343,7 +382,18 @@ export class Publisher {
 				if (draft.date.writeBack) fm.published_at = draft.date.publishedAt.slice(0, 10);
 			});
 
-			new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}".`);
+			// Step 2b.2: the sidecar, under the document's key. The document is
+			// already out and the note updated, so a failure here only means
+			// "publish again", never a half-changed note.
+			try {
+				const sidecar = { ...draft.sidecar.record, subject: ref.uri, updatedAt: new Date().toISOString() };
+				await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
+			} catch (error) {
+				fail(`"${draft.title}" was ${draft.rkey ? "updated" : "published"}, but its MyHub sidecar wasn't written. Publish it again to retry`, error);
+				return;
+			}
+
+			new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}", with its MyHub sidecar.`);
 		} catch (error) {
 			fail("publishing failed, and nothing was changed in the note", error);
 		}
@@ -366,7 +416,15 @@ export class Publisher {
 				await this.app.fileManager.processFrontMatter(file, (front) => {
 					delete front.rkey;
 				});
-				new Notice(`HubManager: unpublished "${title}".`);
+				// Step 2b.2: the sidecar goes too. Deleting one that isn't there
+				// (an item published before 0.11.0) is harmless.
+				try {
+					await client.deleteRecordAt(SIDECAR_COLLECTION, rkey);
+				} catch (error) {
+					fail(`"${title}" was unpublished, but its MyHub sidecar (key ${rkey}) couldn't be deleted`, error);
+					return;
+				}
+				new Notice(`HubManager: unpublished "${title}" and its MyHub sidecar.`);
 			} catch (error) {
 				fail("unpublishing failed, and nothing was changed", error);
 			}
@@ -393,6 +451,9 @@ interface Draft {
 	file: TFile;
 	rkey: string;
 	existing: ListedRecord | null;
+	sidecar: BuiltSidecar;
+	/** Why the previous version isn't linked, when it isn't. */
+	previousNote?: string;
 	title: string;
 	titleSource: "heading" | "frontmatter" | "filename";
 	path: string;
@@ -484,6 +545,10 @@ class PreviewModal extends Modal {
 		if (d.references.length)
 			row(contentEl, "Links to other published items", `${d.references.length}${pubUrl ? `, as full addresses on ${pubUrl}` : ""}`);
 
+		row(contentEl, "MyHub sidecar", `${d.sidecar.summary.join("; ")}. Written under the same key, after the document.`);
+		for (const warning of d.sidecar.warnings) row(contentEl, "Left out of the sidecar", warning, true);
+		if (d.previousNote) row(contentEl, "Previous version", d.previousNote);
+
 		const note = contentEl.createEl("p", {
 			text: "Embedded images (![[…]]) in the text are not published yet, and links to notes that aren't published become plain text.",
 		});
@@ -521,7 +586,7 @@ class UnpublishModal extends Modal {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Unpublish this item?" });
 		contentEl.createEl("p", {
-			text: "This deletes its record from your PDS straight away. Its page stops working, and anything linking to the record breaks.",
+			text: "This deletes its record and its MyHub sidecar from your PDS straight away. Its page stops working, and anything linking to the record breaks.",
 		});
 		contentEl.createEl("p", {
 			text: "Publishing it again later makes a new record, not the old one back. The note itself stays in your vault, unchanged apart from losing its rkey.",

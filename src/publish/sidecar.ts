@@ -1,0 +1,125 @@
+/**
+ * The MyHub item sidecar (`ai.myhub.sidecar`): batch 2b, step 2.
+ *
+ * Written beside each published document, under the same record key, holding
+ * what `site.standard.document` has no field for: the Type, The Best, the
+ * version, and the item's old web addresses. Shape: `lexicons/ai/myhub/`.
+ * Design: `projects/MyHub/planning/MyHub sidecar - design draft.md`.
+ *
+ * Pure functions, no Obsidian: `publishing.ts` reads the note and passes the
+ * values in, so this can be checked by a script.
+ */
+
+export const SIDECAR_COLLECTION = "ai.myhub.sidecar";
+export const HUB_TYPES = "ai.myhub.defs#hubTypes";
+export const QUALITY_SCALE = "ai.myhub.defs#quality";
+
+/** MyHub's Type vocabulary (the field set: `like` | `think` | `do`). */
+const TYPES = ["like", "think", "do"];
+
+/**
+ * MyHub's quality scale. Absent means the lowest option (Normal), which is
+ * never written. To become a HubManager setting (field set, `quality`); a
+ * fixed table until something other than "best" is wanted.
+ */
+const QUALITY_RANKS: Record<string, number> = { normal: 0, best: 10 };
+
+export interface SidecarInput {
+	/** The document's address: the sidecar's subject. */
+	subject: string;
+	type: unknown;
+	quality: unknown;
+	version: unknown;
+	/** The previous version's document address, when it's published. */
+	previousUri?: string;
+	/** `interim_url`: where the item is live today, outside the PDS. */
+	interimUrl: unknown;
+	now: string;
+}
+
+export interface SidecarRecord {
+	$type: "ai.myhub.sidecar";
+	subject: string;
+	item: {
+		source: "hosted";
+		classification?: Array<{ vocabulary: string; value: string }>;
+		rating?: { scale: string; label: string; rank: number };
+		versions?: { number?: number; previous?: string };
+	};
+	legacy?: string[];
+	updatedAt: string;
+}
+
+export interface BuiltSidecar {
+	record: SidecarRecord;
+	/** One line per field, for the publish preview. */
+	summary: string[];
+	/** Values in the note that were left out, and why. */
+	warnings: string[];
+}
+
+function text(value: unknown): string {
+	return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+}
+
+export function buildSidecar(input: SidecarInput): BuiltSidecar {
+	const summary: string[] = ["hosted"];
+	const warnings: string[] = [];
+	const record: SidecarRecord = {
+		$type: "ai.myhub.sidecar",
+		subject: input.subject,
+		item: { source: "hosted" },
+		updatedAt: input.now,
+	};
+
+	// Type. Absent is fine: a wiki page that isn't also a hub item.
+	const type = text(input.type).toLowerCase();
+	if (TYPES.includes(type)) {
+		record.item.classification = [{ vocabulary: HUB_TYPES, value: type }];
+		summary.push(`Type ${type}`);
+	} else if (type) {
+		warnings.push(`type "${text(input.type)}" isn't like, think or do, so no Type is sent`);
+	} else {
+		summary.push("no Type (a wiki page only)");
+	}
+
+	// The Best. Absent or "normal" writes nothing.
+	const quality = text(input.quality).toLowerCase();
+	if (quality && quality !== "normal") {
+		if (quality in QUALITY_RANKS) {
+			record.item.rating = { scale: QUALITY_SCALE, label: quality, rank: QUALITY_RANKS[quality] };
+			summary.push(quality === "best" ? "The Best" : `quality ${quality}`);
+		} else {
+			warnings.push(`quality "${text(input.quality)}" isn't on the scale (best), so it's left out`);
+		}
+	}
+
+	// Version.
+	const versions: NonNullable<SidecarRecord["item"]["versions"]> = {};
+	const raw = text(input.version);
+	if (raw) {
+		const n = Number(raw);
+		if (Number.isInteger(n) && n >= 1) versions.number = n;
+		else warnings.push(`version "${raw}" isn't a whole number from 1, so it's left out`);
+	}
+	if (input.previousUri) versions.previous = input.previousUri;
+	if (versions.number !== undefined || versions.previous) {
+		record.item.versions = versions;
+		const parts = [versions.number !== undefined ? `version ${versions.number}` : "", versions.previous ? "linked to the previous version" : ""];
+		summary.push(parts.filter(Boolean).join(", "));
+	}
+
+	// Old addresses: `interim_url` only, for now. Old myhub.ai addresses from
+	// `slug` wait for the migration, when a note can say it was migrated.
+	const interim = text(input.interimUrl);
+	if (interim) {
+		if (/^https?:\/\/\S+$/.test(interim)) {
+			record.legacy = [interim];
+			summary.push(`old address ${interim}`);
+		} else {
+			warnings.push(`interim_url "${interim}" isn't a web address, so it's left out`);
+		}
+	}
+
+	return { record, summary, warnings };
+}
