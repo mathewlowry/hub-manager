@@ -1,0 +1,109 @@
+{
+  "lexicon": 1,
+  "id": "ai.myhub.site",
+  "description": "MyHub's settings for one hub: its Overviews menu, wiki home page and sidebar, and header links. Uses the same record key as the hub's site.standard.publication.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["subject", "updatedAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The hub's site.standard.publication."
+          },
+          "menu": {
+            "type": "array",
+            "description": "The Overviews menu, in order: each Overview's main record.",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "at-uri" }
+          },
+          "wikiHome": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The wiki's home page document."
+          },
+          "wikiSections": {
+            "type": "array",
+            "description": "The wiki sidebar, in order.",
+            "maxLength": 50,
+            "items": { "type": "ref", "ref": "#wikiSection" }
+          },
+          "links": {
+            "type": "array",
+            "description": "The header links, in order.",
+            "maxLength": 20,
+            "items": { "type": "ref", "ref": "#link" }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "wikiSection": {
+      "type": "object",
+      "required": ["entries"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The section's heading. Absent or empty: entries shown without one.",
+          "maxLength": 640,
+          "maxGraphemes": 128
+        },
+        "entries": {
+          "type": "array",
+          "maxLength": 200,
+          "items": { "type": "union", "refs": ["#page", "#externalPage", "#subheading"] }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "description": "A published page, by its record's address.",
+      "required": ["uri"],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" }
+      }
+    },
+    "externalPage": {
+      "type": "object",
+      "description": "A page that isn't published as a record (yet), or lives elsewhere.",
+      "required": ["title", "url"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 640, "maxGraphemes": 128 },
+        "url": { "type": "string", "format": "uri", "maxLength": 2048 }
+      }
+    },
+    "subheading": {
+      "type": "object",
+      "required": ["title", "pages"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 640, "maxGraphemes": 128 },
+        "pages": {
+          "type": "array",
+          "maxLength": 200,
+          "items": { "type": "union", "refs": ["#page", "#externalPage"] }
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["label", "url"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 640, "maxGraphemes": 64 },
+        "url": { "type": "string", "format": "uri", "maxLength": 2048 },
+        "kind": {
+          "type": "string",
+          "description": "What the link is, so an app needn't guess from the label.",
+          "knownValues": ["social", "about", "contact"],
+          "maxLength": 64
+        }
+      }
+    }
+  }
+}

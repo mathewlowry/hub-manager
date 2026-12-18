@@ -1,0 +1,151 @@
+{
+  "lexicon": 1,
+  "id": "ai.myhub.defs",
+  "description": "Shared definitions for MyHub sidecars: the item fields, and the named vocabularies and scales MyHub uses.",
+  "defs": {
+    "itemFields": {
+      "type": "object",
+      "description": "Everything about one hub item that the record it points at (a standard.site document, a Semble card or collection) has no field for. Kept in its own object so it can move into a shared item-data object later without a redesign.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Whether the item's content is published by the hub owner (hosted) or points at someone else's (curated). Must agree with the subject: a document means hosted.",
+          "knownValues": ["hosted", "curated"],
+          "maxLength": 64
+        },
+        "classification": {
+          "type": "array",
+          "description": "Values from named vocabularies. MyHub writes one: its Type, from #hubTypes. Absent on a wiki page that is not also a hub item.",
+          "maxLength": 16,
+          "items": { "type": "ref", "ref": "#classification" }
+        },
+        "rating": {
+          "type": "ref",
+          "ref": "#rating",
+          "description": "A rating on a named scale. MyHub writes it only for The Best; absent means Normal."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Hub tags, as written in the vault. Curated items only: a document carries its own tags.",
+          "maxLength": 100,
+          "items": { "type": "string", "maxLength": 640, "maxGraphemes": 128 }
+        },
+        "versions": {
+          "type": "ref",
+          "ref": "#versions"
+        },
+        "body": {
+          "type": "string",
+          "description": "Curated items only: the hub owner's commentary, as Markdown. The Semble NOTE card's plain text is made from it.",
+          "maxLength": 100000,
+          "maxGraphemes": 50000
+        },
+        "images": {
+          "type": "array",
+          "description": "Pictures inside the body or the document's text, matched to the text's references by name. Listing them here also keeps them on the PDS.",
+          "maxLength": 50,
+          "items": { "type": "ref", "ref": "#image" }
+        }
+      }
+    },
+    "classification": {
+      "type": "object",
+      "required": ["vocabulary", "value"],
+      "properties": {
+        "vocabulary": {
+          "type": "string",
+          "description": "Names the vocabulary the value comes from, e.g. 'ai.myhub.defs#hubTypes'.",
+          "maxLength": 512
+        },
+        "value": {
+          "type": "string",
+          "description": "A value from that vocabulary, e.g. 'think'.",
+          "maxLength": 128
+        }
+      }
+    },
+    "rating": {
+      "type": "object",
+      "description": "Shaped like an ordinal scale's rating, so it can be copied into a ratings lexicon later.",
+      "required": ["scale", "rank"],
+      "properties": {
+        "scale": {
+          "type": "string",
+          "description": "Names the scale, e.g. 'ai.myhub.defs#quality'.",
+          "maxLength": 512
+        },
+        "label": {
+          "type": "string",
+          "description": "The option's name on that scale, e.g. 'best'.",
+          "maxLength": 128
+        },
+        "rank": {
+          "type": "integer",
+          "description": "The option's place on the scale; higher is better. MyHub: Normal 0, The Best 10."
+        }
+      }
+    },
+    "versions": {
+      "type": "object",
+      "description": "Where this version sits among the item's versions. Each version is its own published document.",
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "permanent": {
+          "type": "boolean",
+          "description": "True on a version that will never be edited again."
+        },
+        "previous": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "The document holding the version before this one."
+        },
+        "current": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "On an older version: the document holding the current one. Present means this is not the current version."
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": ["name", "image"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The name the text uses for this picture.",
+          "maxLength": 1024
+        },
+        "image": {
+          "type": "blob",
+          "accept": ["image/*"],
+          "maxSize": 1000000
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 1000
+        }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "description": "Which items an Overview gathers, by their hub tags.",
+      "properties": {
+        "anyTags": {
+          "type": "array",
+          "description": "Items with at least one of these tags.",
+          "maxLength": 200,
+          "items": { "type": "string", "maxLength": 640, "maxGraphemes": 128 }
+        }
+      }
+    },
+    "hubTypes": {
+      "type": "token",
+      "description": "MyHub's Type vocabulary. Values: 'like' (something the hub owner liked), 'think' (an idea or argument), 'do' (something they made or did)."
+    },
+    "quality": {
+      "type": "token",
+      "description": "MyHub's quality scale. Options: 'normal' (rank 0, never written: absent means normal) and 'best' (rank 10, The Best)."
+    }
+  }
+}

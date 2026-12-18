@@ -1,0 +1,42 @@
+{
+  "lexicon": 1,
+  "id": "ai.myhub.sidecar",
+  "description": "MyHub's data about one hub item, wiki page or Overview, written beside the record that holds it. Uses the same record key as that record.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["subject", "updatedAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The item's main record: its standard.site document (hosted items, wiki pages, Overviews with a body), its Semble URL card (curated items) or its Semble collection (Overviews without a body). Pointed at by address only, so an edit to it elsewhere doesn't orphan this record."
+          },
+          "item": {
+            "type": "ref",
+            "ref": "ai.myhub.defs#itemFields",
+            "description": "Absent on an Overview without a body."
+          },
+          "selection": {
+            "type": "ref",
+            "ref": "ai.myhub.defs#selection",
+            "description": "Overviews only: the tag bundle."
+          },
+          "legacy": {
+            "type": "array",
+            "description": "The item's earlier web addresses (old hub pages, old wiki pages), in full, for redirects.",
+            "maxLength": 20,
+            "items": { "type": "string", "format": "uri", "maxLength": 2048 }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}
