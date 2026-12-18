@@ -175,6 +175,22 @@ export function whyNotPublishable(app: App, settings: HubManagerSettings, file: 
 	return null;
 }
 
+/**
+ * May a published page link to this note? Mathew's choice 4 (batch 1): only
+ * when the note could itself be published, so a page never reveals a note
+ * outside the fence. Plus (0.13.0): a note that is **already online** (has an
+ * rkey) but held at `publish: false`, as *Create new version* holds a note
+ * while the next version is written. `publish: false` holds, it doesn't
+ * retract: the old version is still at that address, so the link reveals
+ * nothing. Without this, every page republished during a revision lost its
+ * links to the note being revised (found 2026-12-18, "MyHub.ai on the
+ * ATmosphere" → "Visualising my Karpathy wiki").
+ */
+export function isLinkable(app: App, settings: HubManagerSettings, file: TFile): boolean {
+	if (whyNotPublishable(app, settings, file) === null) return true;
+	return whyNotPublishable(app, settings, file, false) === null && str(frontmatterOf(app, file).rkey) !== "";
+}
+
 export function canPublish(app: App, settings: HubManagerSettings): boolean {
 	if (!Platform.isDesktopApp) return false;
 	const file = app.workspace.getActiveFile();
@@ -377,8 +393,9 @@ export class Publisher {
 
 	/**
 	 * Mathew's choice 4: a link becomes a link only when its target could
-	 * itself be published (inside the fence, `publish: true`). Anything else is
-	 * left as plain text, so no page ever points at a note outside the fence.
+	 * itself be published (inside the fence, `publish: true`), or is already
+	 * online and only held (`isLinkable`). Anything else is left as plain text,
+	 * so no page ever points at a note outside the fence.
 	 *
 	 * Batch 2a, fix 3: the link is the full address (publication address plus
 	 * path), not a bare path, which other readers resolve against themselves.
@@ -388,7 +405,7 @@ export class Publisher {
 		return (target: string) => {
 			const linkpath = target.split("#")[0] ?? target;
 			const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, from.path);
-			if (!dest || whyNotPublishable(this.app, this.settings(), dest) !== null) return null;
+			if (!dest || !isLinkable(this.app, this.settings(), dest)) return null;
 
 			const fm = frontmatterOf(this.app, dest);
 			const rkey = str(fm.rkey);
