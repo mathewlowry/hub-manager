@@ -27,7 +27,7 @@ import {
 	TFile,
 	prepareFuzzySearch,
 } from "obsidian";
-import { HubTag, loadHubTags } from "./hubTags";
+import { HubTag, loadHubTags, scoreTag } from "./hubTags";
 import { isInside } from "./paths";
 import { HubManagerSettings } from "./types";
 
@@ -124,7 +124,7 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 		const score = prepareFuzzySearch(query);
 
 		return this.vocabulary
-			.map((tag) => ({ tag, result: score(tag.name) }))
+			.map((tag) => ({ tag, result: scoreTag(score, tag) }))
 			.filter((row) => row.result !== null)
 			.sort((a, b) => (b.result?.score ?? 0) - (a.result?.score ?? 0) || b.tag.count - a.tag.count)
 			.slice(0, MAX_MATCHES)

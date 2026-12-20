@@ -85,7 +85,7 @@ export class HubManagerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Hub tag list")
-			.setDesc("The vocabulary the tag field reads. Not the reading queue's project tags — a different vocabulary in a different format.")
+			.setDesc("The vocabulary the tag field reads: a tagset file (shared with the reading queue; private tags are never offered) or an older hub tags list.")
 			.addText((text) =>
 				text.setValue(this.plugin.settings.hubTagsPath).onChange(async (value) => {
 					this.plugin.settings.hubTagsPath = value.trim();

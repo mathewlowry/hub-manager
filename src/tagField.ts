@@ -16,7 +16,7 @@
  */
 
 import { AbstractInputSuggest, App, prepareFuzzySearch } from "obsidian";
-import { HubTag } from "./hubTags";
+import { HubTag, namesTag, scoreTag } from "./hubTags";
 
 /** Either an existing tag, or the offer to create what was typed. */
 type Suggestion = { kind: "existing"; tag: HubTag } | { kind: "create"; name: string };
@@ -42,7 +42,9 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 
 		const matches = this.vocabulary()
 			.filter((tag) => !taken.has(tag.name.toLowerCase()))
-			.map((tag) => ({ tag, result: score(tag.name) }))
+			// Name or alias: typing an old spelling still finds the tag, and picking
+			// it gives the tag's own name.
+			.map((tag) => ({ tag, result: scoreTag(score, tag) }))
 			.filter((row) => row.result !== null)
 			// Fuzzy score first, then how established the tag is. Ranking by count
 			// alone would bury an exact match for a rare tag; ranking by score
@@ -51,7 +53,7 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 			.slice(0, 50)
 			.map((row): Suggestion => ({ kind: "existing", tag: row.tag }));
 
-		const exact = this.vocabulary().some((tag) => tag.name.toLowerCase() === text.toLowerCase());
+		const exact = this.vocabulary().some((tag) => namesTag(tag, text));
 		if (this.allowNew() && !exact && !taken.has(text.toLowerCase())) {
 			matches.push({ kind: "create", name: text });
 		}

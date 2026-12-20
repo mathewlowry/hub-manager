@@ -10,7 +10,7 @@
  * who has never heard of the reading-queue plugin. The dependency between the
  * two is a documented frontmatter vocabulary, not an API.
  *
- * **Only metadata crosses.** Title, URL, tags, author, site, date. The clipped
+ * **Only metadata crosses.** Title, URL, public tags, author, site, date. The clipped
  * article body never travels into a hub item — queue notes hold full third-party
  * text, and that is the copyright guard. It is an explicit rule here, not an
  * emergent property of what happens to get copied.
@@ -20,7 +20,7 @@
  */
 
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
-import { HubTag } from "./hubTags";
+import { HubTag, prefillTags } from "./hubTags";
 import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
 import { ensureFolder, isInside, reveal, today, uniquePath } from "./paths";
 import { slugify } from "./slug";
@@ -85,6 +85,11 @@ class HubItModal extends Modal {
 		// With one image or none, it crosses from the source note as before.
 		const withGrid = this.settings.showImageGrid && this.candidates.length >= 2;
 
+		// The source note's public tags start in the tag field (Mathew, 2026-12-20).
+		// The vocabulary has no private or replaced tags, so filing tags never
+		// arrive here; you can still remove any before creating the item.
+		const { matched, unmatched } = prefillTags(this.vocabulary, this.source.projectTags);
+
 		// Four rows of the edit modal's form. The target metadata this command
 		// carries across — URL, author, site, date, cover image — is not shown
 		// here: it comes from the source note rather than from you, and "Edit hub
@@ -102,6 +107,7 @@ class HubItModal extends Modal {
 				// A default, and defaults belong to creation.
 				type: this.settings.defaultType,
 				visibility: this.settings.defaultVisibility,
+				tags: matched,
 				// What the item gets unless the grid changes it.
 				coverImage: this.source.coverImage,
 			},
@@ -112,13 +118,13 @@ class HubItModal extends Modal {
 			slugLocked: false,
 		});
 
-		// The source note's own tags are shown and never applied. They are the
-		// vault's project tags — filing, not topic labels — and copying them into
-		// a hub item publishes a filing system. Mapping one to the other is a
-		// judgement, and a wrong guess ships publicly.
-		if (this.source.projectTags.length > 0) {
+		// Say which of the note's tags were left behind: private filing tags,
+		// replaced ones, workflow tags like `readme`, or anything not in the
+		// vocabulary. Until 2026-12-20 none were copied; now the public ones are.
+		const leftOut = unmatched.filter((t) => t.toLowerCase() !== "readme");
+		if (leftOut.length > 0) {
 			const note = contentEl.createEl("p", {
-				text: `The source note's project tags: ${this.source.projectTags.join(", ")} — for reference. They are not hub tags and are not copied.`,
+				text: `Not carried over from the note: ${leftOut.join(", ")} (private, replaced, or not in the tag list).`,
 			});
 			note.style.fontSize = "var(--font-ui-smaller)";
 			note.style.color = "var(--text-muted)";

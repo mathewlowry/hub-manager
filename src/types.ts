@@ -157,9 +157,9 @@ export interface SourceFields {
 	/**
 	 * The source note's own tags.
 	 *
-	 * Carried for *display only*. These are the vault's project tags — filing,
-	 * not topic labels — and they are never written into a hub item. See the
-	 * hub tag vocabulary for why the two cannot even share a format.
+	 * Vault hashtags, as the reading queue wrote them. "Hub it" pre-fills the
+	 * public ones into the tag field (`prefillTags`); private filing tags are
+	 * never written into a hub item. Until 2026-12-20 none were copied.
 	 */
 	projectTags: string[];
 }

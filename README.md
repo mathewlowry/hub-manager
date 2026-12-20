@@ -85,12 +85,15 @@ the vault-wide tag index. A great many hub tags are multi-word, so they would be
 both unenterable and, where they did fit, mixed in with the tags you file notes
 with.
 
-**Hub tags are not your vault's tags.** The vocabulary is a plain list in
-`hub/hub tags.md` — reader-facing topic labels, not the hashtags you file notes
-with. The two cannot even share a format: an Obsidian hashtag cannot contain a
-space, and a great many hub tags do. If the current note has tags of its own, the
-modal shows them for reference and never copies them; mapping one vocabulary onto
-the other is a judgement, and a wrong guess ships publicly.
+**One tag list, with private tags kept out.** The vocabulary can be a tagset
+file (`tagset.md`), shared with the reading queue: one bullet per tag, the name
+in backticks so it can hold spaces, e.g. `` - `social media` (460) — definition ``,
+with optional indented lines `private` (filing only: never offered or published),
+`replaced by: …` (not for new items) and `alias: a, b` (other spellings the
+type-ahead also matches). An older plain list (`- social media (460)`) still
+works. If the current note has tags of its own (as hashtags, e.g.
+`content-strategy`), "Hub it" pre-fills the public ones as their tag names
+(*content strategy*), and says which it left out.
 
 ### Tags on an item that already exists
 
@@ -314,7 +317,7 @@ The publishing code is adapted from
 | Enforce folder scope | on | Refuse to act on files outside the hub root |
 | Default Type | Like | Changeable in the modal every time |
 | Default visibility | `public` | A string, not a switch — an audience identifier slots in here later |
-| Hub tag list | `hub/hub tags.md` | Not the reading queue's project tags |
+| Hub tag list | `hub/hub tags.md` | A tagset file or an older plain list |
 | Allow new tags | on | The "Create tag:" label is the guard |
 | Open beside source | on | Vertical split |
 | Warn on missing slug | on | Without a slug an item’s hub URL follows its title, so retitling moves the page |

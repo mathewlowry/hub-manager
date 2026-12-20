@@ -239,7 +239,7 @@ export class ItemForm {
 			() => this.settings.allowNewTags,
 			(name) => {
 				void appendHubTag(this.app, this.settings.hubTagsPath, name);
-				this.vocabulary = [...this.vocabulary, { name, count: 0 }];
+				this.vocabulary = [...this.vocabulary, { name, count: 0, aliases: [] }];
 			},
 			this.values.tags,
 		);
