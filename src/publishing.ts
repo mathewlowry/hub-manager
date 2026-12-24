@@ -66,6 +66,7 @@ import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replac
 import { neverPublishTagIn } from "./neverPublish";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
+import { buildNoteCard, buildUrlCard, CARD_COLLECTION, noteBelongsTo, noteText } from "./publish/cards";
 import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
 import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION, withPrevious } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
@@ -384,8 +385,14 @@ export class Publisher {
 		const version = Number(fm.version);
 		if (opts.archived && heading && Number.isInteger(version) && !/\(v\d+\)\s*$/.test(title)) title = `${title} (v${version})`;
 
+		const path = deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined);
+
 		return {
 			file,
+			// Step 2b.5: no cards for a permanent snapshot (whether other apps
+			// should show old versions is still undecided), and none without a
+			// web address to point at.
+			cardUrl: opts.archived || !pubUrl ? "" : `${pubUrl}${path}`,
 			rkey,
 			existing,
 			sidecar,
@@ -394,7 +401,7 @@ export class Publisher {
 			pictureProblems,
 			title,
 			titleSource: heading ? "heading" : str(fm.title) ? "frontmatter" : "filename",
-			path: deriveDocumentPath(file.path, settings.siteFolder, str(fm.slug) || undefined),
+			path,
 			description: droppedDescription ? "" : rawDescription,
 			droppedDescription,
 			date: chooseDate(fm.published_at, new Date().toISOString()),
@@ -499,7 +506,9 @@ export class Publisher {
 			const result = await this.publishOne(client, file, draft);
 			const verb = draft.rkey ? "updated" : "published";
 			if (result.sidecarError) fail(`"${draft.title}" was ${verb}, but its MyHub sidecar wasn't written. Publish it again to retry`, result.sidecarError);
-			else new Notice(`HubManager: ${verb} "${draft.title}", with its MyHub sidecar.`);
+			if (result.cardError) fail(`"${draft.title}" was ${verb}, but its Semble cards weren't written. Publish it again to retry`, result.cardError);
+			if (!result.sidecarError && !result.cardError)
+				new Notice(`HubManager: ${verb} "${draft.title}", with its MyHub sidecar${draft.cardUrl ? " and Semble card" : ". No Semble card: the publication has no web address"}.`, 8000);
 		} catch (error) {
 			fail("publishing failed, and nothing was changed in the note", error);
 		}
@@ -516,7 +525,7 @@ export class Publisher {
 		file: TFile,
 		draft: Draft,
 		previousUri?: string,
-	): Promise<{ uri: string; sidecarError?: unknown }> {
+	): Promise<{ uri: string; sidecarError?: unknown; cardError?: unknown }> {
 		{
 			const coverImage =
 				draft.cover.kind === "ready"
@@ -562,6 +571,15 @@ export class Publisher {
 				if (draft.date.writeBack) fm.published_at = draft.date.publishedAt.slice(0, 10);
 			});
 
+			// Step 2b.5: the Semble cards. Independent of the sidecar below: a
+			// failure in either leaves the other to be written.
+			let cardError: unknown;
+			try {
+				if (draft.cardUrl) await this.writeCards(client, file, draft, rkey);
+			} catch (error) {
+				cardError = error;
+			}
+
 			// Step 2b.2: the sidecar, under the document's key. The document is
 			// already out and the note updated, so a failure here only means
 			// "publish again", never a half-changed note.
@@ -581,10 +599,63 @@ export class Publisher {
 				}
 				await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
 			} catch (error) {
-				return { uri: ref.uri, sidecarError: error };
+				return { uri: ref.uri, sidecarError: error, cardError };
 			}
-			return { uri: ref.uri };
+			return { uri: ref.uri, cardError };
 		}
+	}
+
+	/**
+	 * The URL card under the item's key, then the NOTE card with its hashtags.
+	 * Both carry the item's publish date, so an old item backfilled later
+	 * doesn't look new.
+	 */
+	private async writeCards(client: PdsClient, file: TFile, draft: Draft, rkey: string): Promise<void> {
+		const createdAt = draft.date.publishedAt;
+		const card = await client.putRecordAt(
+			CARD_COLLECTION,
+			rkey,
+			buildUrlCard({ url: draft.cardUrl, title: draft.title, description: draft.description, createdAt }),
+		);
+
+		let noteRkey = str(frontmatterOf(this.app, file).note_rkey);
+		if (noteRkey) {
+			const existing = await client.getRecordAt(CARD_COLLECTION, noteRkey);
+			// Someone else's card (a copied note): leave it alone, make our own.
+			if (existing && !noteBelongsTo(existing.value, rkey)) noteRkey = "";
+		}
+
+		const text = noteText(draft.tags);
+		if (!text) {
+			if (noteRkey) await client.deleteRecordAt(CARD_COLLECTION, noteRkey);
+			await this.app.fileManager.processFrontMatter(file, (fm) => {
+				delete fm.note_rkey;
+			});
+			return;
+		}
+
+		const note = buildNoteCard({ url: draft.cardUrl, text, parent: card, createdAt });
+		if (noteRkey) {
+			await client.putRecordAt(CARD_COLLECTION, noteRkey, note);
+			return;
+		}
+		const created = await client.createRecordIn(CARD_COLLECTION, note);
+		await this.app.fileManager.processFrontMatter(file, (fm) => {
+			fm.note_rkey = client.rkey(created.uri);
+		});
+	}
+
+	/** Delete an item's cards. Deleting one that isn't there is harmless. */
+	private async deleteCards(client: PdsClient, file: TFile, rkey: string): Promise<void> {
+		const noteRkey = str(frontmatterOf(this.app, file).note_rkey);
+		if (noteRkey) {
+			const existing = await client.getRecordAt(CARD_COLLECTION, noteRkey);
+			if (existing && noteBelongsTo(existing.value, rkey)) await client.deleteRecordAt(CARD_COLLECTION, noteRkey);
+			await this.app.fileManager.processFrontMatter(file, (fm) => {
+				delete fm.note_rkey;
+			});
+		}
+		await client.deleteRecordAt(CARD_COLLECTION, rkey);
 	}
 
 	// ── Publish new version (step 4) ────────────────────────────────────
@@ -644,7 +715,7 @@ export class Publisher {
 			return;
 		}
 
-		let oldResult: { uri: string; sidecarError?: unknown };
+		let oldResult: { uri: string; sidecarError?: unknown; cardError?: unknown };
 		try {
 			oldResult = await this.publishOne(client, archived, oldDraft);
 		} catch (error) {
@@ -652,7 +723,7 @@ export class Publisher {
 			return;
 		}
 
-		let newResult: { uri: string; sidecarError?: unknown };
+		let newResult: { uri: string; sidecarError?: unknown; cardError?: unknown };
 		try {
 			newResult = await this.publishOne(client, file, newDraft, oldResult.uri);
 		} catch (error) {
@@ -663,6 +734,7 @@ export class Publisher {
 			return;
 		}
 
+		if (newResult.cardError) fail("both versions are published, but the new version's Semble cards weren't written. Publish it again to retry", newResult.cardError);
 		const missing = [oldResult.sidecarError ? "the old version's" : "", newResult.sidecarError ? "the new version's" : ""].filter(Boolean);
 		if (missing.length)
 			fail(`both versions are published, but ${missing.join(" and ")} MyHub sidecar wasn't written. Publish the new version again to retry`, oldResult.sidecarError ?? newResult.sidecarError);
@@ -686,15 +758,20 @@ export class Publisher {
 				await this.app.fileManager.processFrontMatter(file, (front) => {
 					delete front.rkey;
 				});
-				// Step 2b.2: the sidecar goes too. Deleting one that isn't there
-				// (an item published before 0.11.0) is harmless.
+				// Step 2b.2: the sidecar and Semble cards go too. Deleting one that
+				// isn't there (an item published before they existed) is harmless.
 				try {
 					await client.deleteRecordAt(SIDECAR_COLLECTION, rkey);
 				} catch (error) {
 					fail(`"${title}" was unpublished, but its MyHub sidecar (key ${rkey}) couldn't be deleted`, error);
+				}
+				try {
+					await this.deleteCards(client, file, rkey);
+				} catch (error) {
+					fail(`"${title}" was unpublished, but its Semble cards (key ${rkey}) couldn't be deleted`, error);
 					return;
 				}
-				new Notice(`HubManager: unpublished "${title}" and its MyHub sidecar.`);
+				new Notice(`HubManager: unpublished "${title}" and removed its Semble cards.`);
 			} catch (error) {
 				fail("unpublishing failed, and nothing was changed", error);
 			}
@@ -719,6 +796,8 @@ export class Publisher {
 
 interface Draft {
 	file: TFile;
+	/** The address the Semble cards point at; "" when there are to be none. */
+	cardUrl: string;
 	rkey: string;
 	existing: ListedRecord | null;
 	sidecar: BuiltSidecar;

@@ -267,8 +267,16 @@ written yet, because the hub's item URL pattern is still an open question.
 ## Publishing *(0.9.0, first batch)*
 
 Publishes a **hosted** item as a `site.standard.document` record on your PDS —
-the record standard.site readers show. Curated items, the MyHub sidecar and
-images inside the text are not published yet.
+the record standard.site readers show. Each publish also writes a MyHub sidecar
+record and uploads the pictures inside the text. Curated items are not published
+yet.
+
+**Semble cards** *(0.16.0)*. Publishing also writes a `network.cosmik.card` for
+the page (under the document's key) and, when the note has `hub_tags`, a note
+card holding them as hashtags (its key is written to the note as `note_rkey`).
+Unpublishing deletes both. No cards are written for archived versions, or when
+the publication has no web address. The publish preview doesn't list the cards
+yet. These are public records: Semble shows them on your profile.
 
 | Command | Appears when | What happens |
 |---|---|---|

@@ -175,6 +175,16 @@ export class PdsClient {
 		return { uri, cid };
 	}
 
+	/** Create a record and let the PDS choose its key. */
+	async createRecordIn(collection: string, record: Record<string, unknown>): Promise<RecordRef> {
+		const { uri, cid } = await ok(
+			this.rpc.post("com.atproto.repo.createRecord", {
+				input: { repo: this.did, collection: collection as `${string}.${string}.${string}`, record },
+			}),
+		);
+		return { uri, cid };
+	}
+
 	async deleteRecordAt(collection: string, rkey: string): Promise<void> {
 		await ok(
 			this.rpc.post("com.atproto.repo.deleteRecord", {

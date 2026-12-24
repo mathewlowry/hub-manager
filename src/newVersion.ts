@@ -193,6 +193,7 @@ async function snapshot(
 			// rkeys when it is published.
 			delete fm.rkey;
 			delete fm.myhub_rkey;
+			delete fm.note_rkey;
 			// `published_at` stays: it is when *this version* first went out
 			// (Mathew, 2026-12-17), and this copy is that version.
 		});
