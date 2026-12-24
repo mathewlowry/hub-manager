@@ -27,7 +27,7 @@ import {
 	TFile,
 	prepareFuzzySearch,
 } from "obsidian";
-import { HubTag, loadHubTags, scoreTag } from "./hubTags";
+import { HubTag, loadHubTags, namesTag, scoreTag } from "./hubTags";
 import { isNeverPublish } from "./neverPublish";
 import { isInside } from "./paths";
 import { HubManagerSettings } from "./types";
@@ -45,6 +45,8 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 	private vocabulary: HubTag[] = [];
 	private loaded = false;
 	private shape: Shape = "block";
+	/** The tags already in the note, not counting the one being typed. */
+	private taken: string[] = [];
 
 	constructor(
 		app: App,
@@ -116,11 +118,13 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 			this.loaded = true;
 		}
 
+		this.taken = chosenTags(context.editor, context.start, context.end);
+
 		const query = context.query.trim();
 		if (!query) {
 			// An empty query on a fresh list item: offer the established tags
 			// rather than nothing, since the vocabulary is already ranked by use.
-			return this.vocabulary.slice(0, MAX_MATCHES);
+			return this.vocabulary.filter((tag) => !this.isTaken(tag)).slice(0, MAX_MATCHES);
 		}
 
 		const score = prepareFuzzySearch(query);
@@ -129,11 +133,22 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 			.map((tag) => ({ tag, result: scoreTag(score, tag) }))
 			.filter((row) => row.result !== null)
 			.sort((a, b) => (b.result?.score ?? 0) - (a.result?.score ?? 0) || b.tag.count - a.tag.count)
-			.slice(0, MAX_MATCHES)
-			.map((row) => row.tag);
+			.map((row) => row.tag)
+			// Pickable ones first; the already-added ones after them.
+			.sort((a, b) => Number(this.isTaken(a)) - Number(this.isTaken(b)))
+			.slice(0, MAX_MATCHES);
+	}
+
+	/** Whether the note already lists this tag, by its name or an alias. */
+	private isTaken(tag: HubTag): boolean {
+		return this.taken.some((value) => namesTag(tag, value));
 	}
 
 	renderSuggestion(tag: HubTag, el: HTMLElement): void {
+		if (this.isTaken(tag)) {
+			el.createSpan({ text: `${tag.name} (already added)` }).style.opacity = "0.5";
+			return;
+		}
 		el.createSpan({ text: tag.name });
 		if (tag.count > 0) {
 			el.createSpan({ text: `  (${tag.count})`, cls: "suggestion-note" });
@@ -142,7 +157,7 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 
 	selectSuggestion(tag: HubTag): void {
 		const context = this.context;
-		if (!context) return;
+		if (!context || this.isTaken(tag)) return;
 
 		context.editor.replaceRange(render(tag.name, this.shape), context.start, context.end);
 		this.close();
@@ -177,6 +192,33 @@ function ownerKey(editor: Editor, line: number): string | null {
 		return key ? key[1] : null;
 	}
 	return null;
+}
+
+/**
+ * The `hub_tags` values already in the frontmatter, leaving out the text being
+ * typed (from `start` to `end`). Read from the editor, which is never behind.
+ */
+function chosenTags(editor: Editor, start: EditorPosition, end: EditorPosition): string[] {
+	const fence = closingFence(editor);
+	if (fence === null) return [];
+
+	const values: string[] = [];
+	let inList = false;
+	for (let i = 1; i < fence; i++) {
+		let text = editor.getLine(i);
+		if (i === start.line) text = text.slice(0, start.ch) + text.slice(end.ch);
+
+		const key = new RegExp(`^${KEY}:(.*)$`).exec(text);
+		if (key) {
+			inList = true;
+			values.push(...key[1].replace(/[[\]]/g, "").split(","));
+			continue;
+		}
+		const item = /^\s*-\s*(.*)$/.exec(text);
+		if (inList && item) values.push(item[1]);
+		else inList = false;
+	}
+	return values.map(unquote).filter(Boolean);
 }
 
 /** Strip the quotes a partially typed value may already carry. */

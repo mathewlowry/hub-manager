@@ -275,8 +275,10 @@ yet.
 the page (under the document's key) and, when the note has `hub_tags`, a note
 card holding them as hashtags (its key is written to the note as `note_rkey`).
 Unpublishing deletes both. No cards are written for archived versions, or when
-the publication has no web address. The publish preview doesn't list the cards
-yet. These are public records: Semble shows them on your profile.
+the publication has no web address. These are public records: Semble shows them
+on your profile. The publish preview ends with a list of every record it will
+write or remove. In the tag fields, a tag the note already has shows as
+"(already added)".
 
 | Command | Appears when | What happens |
 |---|---|---|

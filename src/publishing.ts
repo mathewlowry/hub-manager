@@ -393,6 +393,8 @@ export class Publisher {
 			// should show old versions is still undecided), and none without a
 			// web address to point at.
 			cardUrl: opts.archived || !pubUrl ? "" : `${pubUrl}${path}`,
+			noCardReason: opts.archived ? "old versions get no Semble card" : !pubUrl ? "the publication has no web address" : "",
+			noteRkey: str(fm.note_rkey),
 			rkey,
 			existing,
 			sidecar,
@@ -798,6 +800,10 @@ interface Draft {
 	file: TFile;
 	/** The address the Semble cards point at; "" when there are to be none. */
 	cardUrl: string;
+	/** Why there are to be none, for the preview. */
+	noCardReason: string;
+	/** The note card the note already names, if any. */
+	noteRkey: string;
 	rkey: string;
 	existing: ListedRecord | null;
 	sidecar: BuiltSidecar;
@@ -903,6 +909,26 @@ function renderDraft(contentEl: HTMLElement, d: Draft, pubName: string, pubUrl: 
 		);
 	} else row(contentEl, "Pictures in the text", "none");
 	for (const problem of d.pictureProblems) row(contentEl, "Picture left out", problem, true);
+
+	// Step 2b.6: every record that will be written (or removed) on the PDS.
+	contentEl.createEl("p").createEl("strong", { text: "Records on your PDS:" });
+	const list = contentEl.createEl("ul");
+	for (const line of recordsFor(d)) list.createEl("li", { text: line });
+}
+
+/** One line per record a publish of this draft writes or removes. */
+function recordsFor(d: Draft): string[] {
+	const lines = [
+		`The document (${DOCUMENT_COLLECTION}): ${d.existing ? "updated" : "new"}`,
+		`The MyHub sidecar (${SIDECAR_COLLECTION}): ${d.existing ? "rewritten" : "new"}`,
+	];
+	if (!d.cardUrl) return [...lines, `No Semble cards: ${d.noCardReason}`];
+	lines.push(`A Semble card for the page (${CARD_COLLECTION}): points at ${d.cardUrl}`);
+	const text = noteText(d.tags);
+	if (text) lines.push(`A Semble note card (${CARD_COLLECTION}) with: ${text}`);
+	else if (d.noteRkey) lines.push("The Semble note card is removed: there are no hub tags now");
+	else lines.push("No Semble note card: there are no hub tags");
+	return lines;
 }
 
 /**
@@ -1016,7 +1042,7 @@ class UnpublishModal extends Modal {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Unpublish this item?" });
 		contentEl.createEl("p", {
-			text: "This deletes its record and its MyHub sidecar from your PDS straight away, and the PDS then clears away its pictures. Its page stops working, and anything linking to the record breaks.",
+			text: "This deletes its record, MyHub sidecar and Semble cards from your PDS straight away, and the PDS then clears away its pictures. Its page stops working, and anything linking to the record breaks.",
 		});
 		contentEl.createEl("p", {
 			text: "Publishing it again later makes a new record, not the old one back. The note itself stays in your vault, unchanged apart from losing its rkey.",

@@ -19,7 +19,11 @@ import { AbstractInputSuggest, App, prepareFuzzySearch } from "obsidian";
 import { HubTag, namesTag, scoreTag } from "./hubTags";
 
 /** Either an existing tag, or the offer to create what was typed. */
-type Suggestion = { kind: "existing"; tag: HubTag } | { kind: "create"; name: string };
+type Suggestion =
+	| { kind: "existing"; tag: HubTag }
+	/** Matches, but is already a chip: shown so it doesn't look like a fault. */
+	| { kind: "taken"; name: string }
+	| { kind: "create"; name: string };
 
 class TagSuggest extends AbstractInputSuggest<Suggestion> {
 	constructor(
@@ -41,8 +45,7 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 		const taken = new Set(this.chosen().map((t) => t.toLowerCase()));
 		const score = prepareFuzzySearch(text);
 
-		const matches = this.vocabulary()
-			.filter((tag) => !taken.has(tag.name.toLowerCase()))
+		const found = this.vocabulary()
 			// Name or alias: typing an old spelling still finds the tag, and picking
 			// it gives the tag's own name.
 			.map((tag) => ({ tag, result: scoreTag(score, tag) }))
@@ -51,8 +54,17 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 			// alone would bury an exact match for a rare tag; ranking by score
 			// alone makes "soc" a coin toss between 460 uses and 3.
 			.sort((a, b) => (b.result?.score ?? 0) - (a.result?.score ?? 0) || b.tag.count - a.tag.count)
+			.map((row) => row.tag);
+
+		// Pickable ones first; the already-added ones after them.
+		const matches = found
+			.filter((tag) => !taken.has(tag.name.toLowerCase()))
 			.slice(0, 50)
-			.map((row): Suggestion => ({ kind: "existing", tag: row.tag }));
+			.map((tag): Suggestion => ({ kind: "existing", tag }));
+		for (const tag of found) if (taken.has(tag.name.toLowerCase())) matches.push({ kind: "taken", name: tag.name });
+		// A chip that isn't in the list file still counts when typed exactly.
+		if (taken.has(text.toLowerCase()) && !found.some((tag) => tag.name.toLowerCase() === text.toLowerCase()))
+			matches.push({ kind: "taken", name: text });
 
 		const exact = this.vocabulary().some((tag) => namesTag(tag, text));
 		if (this.allowNew() && !exact && !taken.has(text.toLowerCase()) && !this.blocked(text)) {
@@ -72,6 +84,11 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 			return;
 		}
 
+		if (value.kind === "taken") {
+			el.createSpan({ text: `${value.name} (already added)` }).style.opacity = "0.5";
+			return;
+		}
+
 		el.createSpan({ text: value.tag.name });
 		if (value.tag.count > 0) {
 			el.createSpan({ text: `  (${value.tag.count})`, cls: "suggestion-note" });
@@ -79,6 +96,7 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 	}
 
 	selectSuggestion(value: Suggestion): void {
+		if (value.kind === "taken") return;
 		this.onPick(
 			value.kind === "create" ? value.name : value.tag.name,
 			value.kind === "create",
