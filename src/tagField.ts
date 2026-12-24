@@ -28,6 +28,7 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 		private vocabulary: () => HubTag[],
 		private chosen: () => string[],
 		private allowNew: () => boolean,
+		private blocked: (name: string) => boolean,
 		private onPick: (name: string, isNew: boolean) => void,
 	) {
 		super(app, input);
@@ -54,7 +55,7 @@ class TagSuggest extends AbstractInputSuggest<Suggestion> {
 			.map((row): Suggestion => ({ kind: "existing", tag: row.tag }));
 
 		const exact = this.vocabulary().some((tag) => namesTag(tag, text));
-		if (this.allowNew() && !exact && !taken.has(text.toLowerCase())) {
+		if (this.allowNew() && !exact && !taken.has(text.toLowerCase()) && !this.blocked(text)) {
 			matches.push({ kind: "create", name: text });
 		}
 
@@ -98,6 +99,7 @@ export class TagField {
 		container: HTMLElement,
 		private vocabulary: () => HubTag[],
 		private allowNew: () => boolean,
+		blocked: (name: string) => boolean,
 		private onCreate: (name: string) => void,
 		initial: string[] = [],
 	) {
@@ -118,6 +120,7 @@ export class TagField {
 			this.vocabulary,
 			() => this.tags,
 			this.allowNew,
+			blocked,
 			(name, isNew) => {
 				this.add(name);
 				if (isNew) this.onCreate(name);

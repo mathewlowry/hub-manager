@@ -28,6 +28,7 @@ import {
 	prepareFuzzySearch,
 } from "obsidian";
 import { HubTag, loadHubTags, scoreTag } from "./hubTags";
+import { isNeverPublish } from "./neverPublish";
 import { isInside } from "./paths";
 import { HubManagerSettings } from "./types";
 
@@ -110,7 +111,8 @@ export class HubTagSuggest extends EditorSuggest<HubTag> {
 
 	async getSuggestions(context: EditorSuggestContext): Promise<HubTag[]> {
 		if (!this.loaded) {
-			this.vocabulary = await loadHubTags(this.app, this.settings().hubTagsPath);
+			const tags = await loadHubTags(this.app, this.settings().hubTagsPath);
+			this.vocabulary = tags.filter((tag) => !isNeverPublish(tag.name, this.settings().neverPublishTags));
 			this.loaded = true;
 		}
 

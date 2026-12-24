@@ -85,6 +85,7 @@ export function parseHubTags(text: string): HubTag[] {
 
 	const tags: (HubTag & { hidden: boolean })[] = [];
 	const seen = new Set<string>();
+	const privateNames: string[] = [];
 	let current: (HubTag & { hidden: boolean }) | null = null;
 	let inFrontmatter = false;
 
@@ -129,6 +130,7 @@ export function parseHubTags(text: string): HubTag[] {
 				);
 			} else {
 				current.hidden = true;
+				if (kind === "private") privateNames.push(current.name.toLowerCase());
 			}
 			return;
 		}
@@ -145,8 +147,13 @@ export function parseHubTags(text: string): HubTag[] {
 		tags.push({ name, count: match[2] ? Number(match[2]) : 0, aliases: [], hidden: false });
 	});
 
+	// `private` covers everything nested under the tag too (`replaced by` doesn't:
+	// a replaced parent can have children that are still in use).
+	const underPrivate = (name: string) =>
+		privateNames.some((parent) => name.toLowerCase().startsWith(`${parent}/`));
+
 	return tags
-		.filter((tag) => !tag.hidden)
+		.filter((tag) => !tag.hidden && !underPrivate(tag.name))
 		.map(({ name, count, aliases }) => ({ name, count, aliases }))
 		.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }

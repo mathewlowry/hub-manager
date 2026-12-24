@@ -93,7 +93,15 @@ with optional indented lines `private` (filing only: never offered or published)
 type-ahead also matches). An older plain list (`- social media (460)`) still
 works. If the current note has tags of its own (as hashtags, e.g.
 `content-strategy`), "Hub it" pre-fills the public ones as their tag names
-(*content strategy*), and says which it left out.
+(*content strategy*), and says which it left out. `private` also covers
+everything nested under the tag.
+
+**Never publish** *(0.15.0)*. A setting lists tags (default `busdev`) that keep a
+note off the hub, each with everything nested under it. A note carrying one, in
+`tags`, in its text or in `hub_tags`, can't be published ("Publish hosted item"
+says why) or turned into an item by "Hub it", and the tag is never offered in the
+tag field. It doesn't take down something already published: unpublish that
+yourself.
 
 ### Tags on an item that already exists
 

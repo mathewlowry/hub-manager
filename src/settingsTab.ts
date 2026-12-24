@@ -94,6 +94,16 @@ export class HubManagerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Never publish")
+			.setDesc("Tags, comma-separated. A note carrying one, or anything nested under it, can't be published or hubbed.")
+			.addText((text) =>
+				text.setValue(this.plugin.settings.neverPublishTags).onChange(async (value) => {
+					this.plugin.settings.neverPublishTags = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("Allow new tags")
 			.setDesc('Let an unmatched string be created from the field, offered as "Create tag: …".')
 			.addToggle((toggle) =>

@@ -56,6 +56,12 @@ export interface HubManagerSettings {
 	allowNewTags: boolean;
 
 	/**
+	 * Comma-separated tags that keep a note off the hub, each with everything
+	 * nested under it. See `neverPublish.ts`.
+	 */
+	neverPublishTags: string;
+
+	/**
 	 * Open a newly created item beside the note it came from.
 	 *
 	 * The point is to check the new item's metadata against its source without
@@ -125,6 +131,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 
 	hubTagsPath: "hub/hub tags.md",
 	allowNewTags: true,
+	neverPublishTags: "busdev",
 
 	openBeside: true,
 	warnOnMissingSlug: true,

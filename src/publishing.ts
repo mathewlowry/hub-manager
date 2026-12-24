@@ -63,6 +63,7 @@ import { App, Modal, Notice, Platform, Setting, TFile } from "obsidian";
 import { loadAppPassword } from "./credentials";
 import { CoverResult, formatBytes, prepareCover, prepareImageFile, PreparedCover } from "./coverUpload";
 import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replaceImageEmbeds } from "./publish/images";
+import { neverPublishTagIn } from "./neverPublish";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
@@ -164,6 +165,19 @@ function hubTags(fm: Frontmatter): string[] {
  * anyone's vault.
  */
 export function whyNotPublishable(app: App, settings: HubManagerSettings, file: TFile, requireFlag = true): string | null {
+	return outsideFence(app, settings, file, requireFlag) ?? whyBlockedByTag(app, settings, file);
+}
+
+/**
+ * A never-publish tag on the note. Kept apart from the rest of the fence so
+ * that the publish commands still appear on such a note and can say why.
+ */
+function whyBlockedByTag(app: App, settings: HubManagerSettings, file: TFile): string | null {
+	const tag = neverPublishTagIn(app.metadataCache.getFileCache(file), settings.neverPublishTags);
+	return tag ? `it's tagged ${tag}, which is never published` : null;
+}
+
+function outsideFence(app: App, settings: HubManagerSettings, file: TFile, requireFlag: boolean): string | null {
 	if (file.extension !== "md") return "it isn't a note";
 	if (!isInside(file, settings.siteFolder)) return `it isn't inside ${settings.siteFolder}`;
 	if (isInside(file, settings.archiveFolder)) return "it's an archived version (those wait for \"Publish revision\")";
@@ -196,7 +210,7 @@ export function canPublish(app: App, settings: HubManagerSettings): boolean {
 	const file = app.workspace.getActiveFile();
 	// Step 4: a live note whose new version hasn't gone out uses "Publish new
 	// version" instead, so the old version isn't overwritten and lost.
-	return !!file && whyNotPublishable(app, settings, file) === null && pendingArchivedCopy(app, settings, file) === null;
+	return !!file && outsideFence(app, settings, file, true) === null && pendingArchivedCopy(app, settings, file) === null;
 }
 
 // ── Step 4: publishing a new version ────────────────────────────────────
@@ -243,7 +257,7 @@ export function pendingArchivedCopy(app: App, settings: HubManagerSettings, file
 export function canPublishNewVersion(app: App, settings: HubManagerSettings): boolean {
 	if (!Platform.isDesktopApp) return false;
 	const file = app.workspace.getActiveFile();
-	return !!file && whyNotPublishable(app, settings, file) === null && pendingArchivedCopy(app, settings, file) !== null;
+	return !!file && outsideFence(app, settings, file, true) === null && pendingArchivedCopy(app, settings, file) !== null;
 }
 
 export function canUnpublish(app: App, settings: HubManagerSettings): boolean {
@@ -586,8 +600,8 @@ export class Publisher {
 		if (!file) return;
 		const settings = this.settings();
 
-		const reason = whyNotPublishable(this.app, settings, file);
 		const archived = pendingArchivedCopy(this.app, settings, file);
+		const reason = whyNotPublishable(this.app, settings, file) ?? (archived ? whyBlockedByTag(this.app, settings, archived) : null);
 		if (reason || !archived) {
 			new Notice(`HubManager: not published, because ${reason ?? "there's no unpublished archived version to keep online"}.`);
 			return;
@@ -623,6 +637,7 @@ export class Publisher {
 		const reason =
 			whyNotPublishable(this.app, settings, file) ??
 			whyNotPublishableArchive(this.app, settings, archived) ??
+			whyBlockedByTag(this.app, settings, archived) ??
 			(pendingArchivedCopy(this.app, settings, file)?.path === archived.path ? null : "the note changed while the preview was open");
 		if (reason) {
 			new Notice(`HubManager: not published, because ${reason}.`);

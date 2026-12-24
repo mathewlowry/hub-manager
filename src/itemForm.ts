@@ -22,6 +22,7 @@
 import { App, Setting } from "obsidian";
 import { CoverImageContext, CoverImageField } from "./coverImage";
 import { HubTag, appendHubTag, loadHubTags } from "./hubTags";
+import { isNeverPublish } from "./neverPublish";
 import { isSlug, slugify } from "./slug";
 import { TagField } from "./tagField";
 import { HUB_TYPES, HubManagerSettings, HubType } from "./types";
@@ -237,6 +238,7 @@ export class ItemForm {
 			setting.controlEl,
 			() => this.vocabulary,
 			() => this.settings.allowNewTags,
+			(name) => isNeverPublish(name, this.settings.neverPublishTags),
 			(name) => {
 				void appendHubTag(this.app, this.settings.hubTagsPath, name);
 				this.vocabulary = [...this.vocabulary, { name, count: 0, aliases: [] }];
@@ -318,7 +320,8 @@ export class ItemForm {
 
 /** Load the tag vocabulary a form needs. */
 export async function formVocabulary(app: App, settings: HubManagerSettings): Promise<HubTag[]> {
-	return loadHubTags(app, settings.hubTagsPath);
+	const tags = await loadHubTags(app, settings.hubTagsPath);
+	return tags.filter((tag) => !isNeverPublish(tag.name, settings.neverPublishTags));
 }
 
 /**

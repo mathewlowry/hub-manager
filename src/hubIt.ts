@@ -22,7 +22,8 @@
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { HubTag, prefillTags } from "./hubTags";
 import { EMPTY_VALUES, ItemForm, ItemFormValues, formVocabulary, validate } from "./itemForm";
-import { ensureFolder, isInside, reveal, today, uniquePath } from "./paths";
+import { neverPublishTagIn } from "./neverPublish";
+import { ensureFolder,isInside, reveal, today, uniquePath } from "./paths";
 import { slugify } from "./slug";
 import { bodyImagesOf, imageCandidates } from "./sourceImages";
 import { DEFAULT_CURATED_TEMPLATE, fillTemplate, formatTags, loadTemplate } from "./template";
@@ -175,6 +176,13 @@ export async function hubIt(
 	target?: TFile,
 ): Promise<void> {
 	const active = target ?? app.workspace.getActiveFile();
+	// Refused outright, not just stripped of the tag: the new item wouldn't
+	// carry it, so nothing would stop that item being published later.
+	const blocked = active ? neverPublishTagIn(app.metadataCache.getFileCache(active), settings.neverPublishTags) : null;
+	if (blocked) {
+		new Notice(`HubManager: not hubbed, because this note is tagged ${blocked}, which is never published.`);
+		return;
+	}
 	const source = readSourceFields(app, active);
 	const vocabulary = await formVocabulary(app, settings);
 	const candidates = settings.showImageGrid
