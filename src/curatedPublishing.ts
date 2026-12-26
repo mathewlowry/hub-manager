@@ -17,11 +17,11 @@ import { formatBytes } from "./coverUpload";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { buildNoteCard, buildUrlCard, CARD_COLLECTION, noteBelongsTo } from "./publish/cards";
-import { cleanUrl, curatedNoteText } from "./publish/curated";
+import { cleanUrl, curatedNoteText, noteCardPlainText } from "./publish/curated";
 import { fillImageUrls, findImageEmbeds, replaceImageEmbeds } from "./publish/images";
 import { BlobRef } from "./publish/record";
 import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION } from "./publish/sidecar";
-import { markdownToPlainText, transformObsidianMarkdown } from "./publish/transform";
+import { transformObsidianMarkdown } from "./publish/transform";
 import {
 	chooseDate,
 	ChosenDate,
@@ -134,7 +134,7 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 	const body = fillImageUrls(transformed, pictures.map((picture) => encodeURI(picture.name))).trim();
 	if (new TextEncoder().encode(body).length > BODY_LIMIT) throw new Error("the commentary is too long for the MyHub record (100,000 bytes)");
 
-	const note = curatedNoteText(markdownToPlainText(body), hubTags(fm));
+	const note = curatedNoteText(noteCardPlainText(body), hubTags(fm));
 
 	const sidecar = buildSidecar({
 		source: "curated",

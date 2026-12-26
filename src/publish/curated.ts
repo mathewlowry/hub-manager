@@ -30,6 +30,41 @@ function bytes(text: string): number {
 	return new TextEncoder().encode(text).length;
 }
 
+/**
+ * The commentary's Markdown as the note card's plain text. Semble shows the
+ * text as it is, so the shape has to survive: blank lines, bullets (nested ones
+ * indented) and quotations, which get quotation marks in place of `>`.
+ * (`markdownToPlainText` drops bullets and `>`; found 2026-12-26.)
+ */
+export function noteCardPlainText(markdown: string): string {
+	let text = markdown.replace(/\r\n/g, "\n");
+	text = text.replace(/```[\w-]*\n([\s\S]*?)```/g, "$1");
+	text = text.replace(/^#{1,6}[ \t]+/gm, "");
+	text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+	text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+	text = text.replace(/<[^>\n]+>/g, "");
+	text = text.replace(/`([^`\n]+)`/g, "$1");
+
+	// Bullets first, so a `*` bullet isn't taken for italics.
+	text = text.replace(/^([ \t]*)[-*+][ \t]+/gm, (_m, indent: string) => (indent.replace(/\t/g, "    ").length >= 2 ? "    ◦ " : "• "));
+
+	text = text.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, "$1");
+	text = text.replace(/\*(?=\S)([^*\n]*?\S)\*/g, "$1");
+	// Underscores only at the edge of a word, so names like a_b keep theirs.
+	text = text.replace(/(?<![\p{L}\p{N}_])(_{1,2})(?=\S)([^\n]*?\S)\1(?![\p{L}\p{N}_])/gu, "$2");
+	// Italic punctuation left behind by copying, e.g. `_"._`.
+	text = text.replace(/_(["'”’.,;:!?…]+)_/g, "$1");
+
+	text = text.replace(/(?:^>.*(?:\n|$))+/gm, (block) => {
+		const quoted = block.replace(/^>[> \t]*/gm, "").trim();
+		if (!quoted) return "";
+		const marked = /^["“]/.test(quoted) ? quoted : `“${quoted}”`;
+		return `${marked}${block.endsWith("\n") ? "\n" : ""}`;
+	});
+
+	return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export interface NoteCardText {
 	text: string;
 	/** True when the commentary was cut to fit. */
