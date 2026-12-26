@@ -64,6 +64,7 @@ import { loadAppPassword } from "./credentials";
 import { CoverResult, formatBytes, prepareCover, prepareImageFile, PreparedCover } from "./coverUpload";
 import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replaceImageEmbeds } from "./publish/images";
 import { neverPublishTagIn } from "./neverPublish";
+import { refreshOverviews } from "./overviewRefresh";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { buildNoteCard, buildUrlCard, CARD_COLLECTION, noteBelongsTo, noteText } from "./publish/cards";
@@ -506,6 +507,7 @@ export class Publisher {
 
 		try {
 			const result = await this.publishOne(client, file, draft);
+			await refreshOverviews(client);
 			const verb = draft.rkey ? "updated" : "published";
 			if (result.sidecarError) fail(`"${draft.title}" was ${verb}, but its MyHub sidecar wasn't written. Publish it again to retry`, result.sidecarError);
 			if (result.cardError) fail(`"${draft.title}" was ${verb}, but its Semble cards weren't written. Publish it again to retry`, result.cardError);
@@ -736,6 +738,7 @@ export class Publisher {
 			return;
 		}
 
+		await refreshOverviews(client);
 		if (newResult.cardError) fail("both versions are published, but the new version's Semble cards weren't written. Publish it again to retry", newResult.cardError);
 		const missing = [oldResult.sidecarError ? "the old version's" : "", newResult.sidecarError ? "the new version's" : ""].filter(Boolean);
 		if (missing.length)
@@ -773,6 +776,7 @@ export class Publisher {
 					fail(`"${title}" was unpublished, but its Semble cards (key ${rkey}) couldn't be deleted`, error);
 					return;
 				}
+				await refreshOverviews(client);
 				new Notice(`HubManager: unpublished "${title}" and removed its Semble cards.`);
 			} catch (error) {
 				fail("unpublishing failed, and nothing was changed", error);

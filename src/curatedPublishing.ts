@@ -14,6 +14,7 @@
 
 import { App, Modal, Notice, Platform, Setting, TFile } from "obsidian";
 import { formatBytes } from "./coverUpload";
+import { refreshOverviews } from "./overviewRefresh";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
 import { buildNoteCard, buildUrlCard, CARD_COLLECTION, noteBelongsTo } from "./publish/cards";
@@ -240,6 +241,7 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 		}
 		await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
 
+		await refreshOverviews(client);
 		new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}" (Semble card and MyHub sidecar).`, 8000);
 	} catch (error) {
 		fail(rkey === draft.rkey && !draft.rkey ? "publishing failed, and nothing was changed" : `"${draft.title}" is only partly published. Publish it again to finish`, error);
@@ -270,6 +272,7 @@ export function unpublishCuratedActive(app: App, publisher: Publisher): void {
 				delete front.rkey;
 				delete front.note_rkey;
 			});
+			await refreshOverviews(client);
 			new Notice(`HubManager: unpublished "${title}" and removed its Semble cards.`);
 		} catch (error) {
 			// The note keeps its keys, so running it again finishes the job.

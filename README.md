@@ -276,6 +276,15 @@ commentary and hashtags, and a MyHub sidecar. No publication is needed. Only a
 note in the curated folder with `source: curated` and `publish: true`, not
 `visibility: private`. **Unpublish curated item** removes all three.
 
+**Overviews** *(0.19.0)*. A note in `hub/overviews` with `source: overview`,
+`publish: true` and a list of `selection_tags`. **Publish Overview** writes a
+Semble collection of every published item with a Type and a matching tag
+(nested tags included), and a MyHub sidecar holding the tags. With text under
+the heading it also writes a standard.site document, a Semble card and a note
+card of hashtags. A publication is needed. Publishing or unpublishing an item
+updates the collections. Pictures in an Overview's text aren't published yet.
+**Unpublish Overview** removes its records; the items stay.
+
 **Semble cards** *(0.16.0)*. Publishing also writes a `network.cosmik.card` for
 the page (under the document's key) and, when the note has `hub_tags`, a note
 card holding them as hashtags (its key is written to the note as `note_rkey`).

@@ -213,7 +213,7 @@ export class PdsClient {
 		}
 	}
 
-	private async listRecords(collection: string): Promise<ListedRecord[]> {
+	async listRecords(collection: string): Promise<ListedRecord[]> {
 		const all: ListedRecord[] = [];
 		let cursor: string | undefined;
 		do {

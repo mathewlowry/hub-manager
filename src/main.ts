@@ -28,7 +28,8 @@ import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
-import { canPublish, canPublishNewVersion, canUnpublish, Publisher } from "./publishing";
+import { canPublishOverview, canUnpublishOverview, publishOverviewActive, unpublishOverviewActive } from "./overviewPublishing";
+import { canPublish, canPublishNewVersion,canUnpublish, Publisher } from "./publishing";
 import { HubManagerSettingTab } from "./settingsTab";
 import { HubTagSuggest } from "./tagSuggest";
 import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
@@ -164,6 +165,27 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canUnpublishCurated(this.app, this.settings)) return false;
 				if (!checking) unpublishCuratedActive(this.app, this.publisher);
+				return true;
+			},
+		});
+
+		// Overviews (0.19.0): a tag bundle, published as a Semble collection.
+		this.addCommand({
+			id: "publish-overview",
+			name: "Publish Overview",
+			checkCallback: (checking) => {
+				if (!canPublishOverview(this.app, this.settings)) return false;
+				if (!checking) void publishOverviewActive(this.app, this.settings, this.publisher);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "unpublish-overview",
+			name: "Unpublish Overview",
+			checkCallback: (checking) => {
+				if (!canUnpublishOverview(this.app, this.settings)) return false;
+				if (!checking) unpublishOverviewActive(this.app, this.publisher);
 				return true;
 			},
 		});

@@ -27,6 +27,8 @@ export interface HubManagerSettings {
 	archiveFolder: string;
 	/** Curated items — the hub points at someone else's URL. */
 	curatedFolder: string;
+	/** Overviews: notes that gather published items by tag. */
+	overviewsFolder: string;
 	/**
 	 * Refuse to act on files outside `hubRoot`.
 	 *
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 	siteFolder: "hub/site",
 	archiveFolder: "hub/site/archive",
 	curatedFolder: "hub/curated",
+	overviewsFolder: "hub/overviews",
 	enforceFolderScope: true,
 
 	defaultType: "like",

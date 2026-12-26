@@ -40,6 +40,7 @@ export class HubManagerSettingTab extends PluginSettingTab {
 		this.folder("Hosted items", "Items whose text the hub holds.", "siteFolder");
 		this.folder("Archive", "Permanent snapshots of earlier versions.", "archiveFolder");
 		this.folder("Curated items", "Items that point at someone else's URL.", "curatedFolder");
+		this.folder("Overviews", "Notes that gather published items by tag.", "overviewsFolder");
 
 		new Setting(containerEl)
 			.setName("Enforce folder scope")
@@ -270,7 +271,7 @@ export class HubManagerSettingTab extends PluginSettingTab {
 	private folder(
 		name: string,
 		desc: string,
-		key: "hubRoot" | "siteFolder" | "archiveFolder" | "curatedFolder" | "curatedTemplatePath" | "hostedTemplatePath",
+		key: "hubRoot" | "siteFolder" | "archiveFolder" | "curatedFolder" | "overviewsFolder" | "curatedTemplatePath" | "hostedTemplatePath",
 	): void {
 		new Setting(this.containerEl)
 			.setName(name)
