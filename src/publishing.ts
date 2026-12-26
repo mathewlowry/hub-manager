@@ -74,11 +74,11 @@ import { HubManagerSettings } from "./types";
 
 type Frontmatter = Record<string, unknown>;
 
-function frontmatterOf(app: App, file: TFile): Frontmatter {
+export function frontmatterOf(app: App, file: TFile): Frontmatter {
 	return (app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Frontmatter;
 }
 
-function str(value: unknown): string {
+export function str(value: unknown): string {
 	return typeof value === "string" ? value.trim() : "";
 }
 
@@ -148,7 +148,7 @@ export function splitLeadingHeading(body: string): { heading: string | null; res
 }
 
 /** `hub_tags` as a clean list, whichever YAML shape it arrived in. */
-function hubTags(fm: Frontmatter): string[] {
+export function hubTags(fm: Frontmatter): string[] {
 	const raw = fm.hub_tags;
 	const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
 	return list.map((tag) => String(tag).trim()).filter((tag) => tag.length > 0);
@@ -173,7 +173,7 @@ export function whyNotPublishable(app: App, settings: HubManagerSettings, file: 
  * A never-publish tag on the note. Kept apart from the rest of the fence so
  * that the publish commands still appear on such a note and can say why.
  */
-function whyBlockedByTag(app: App, settings: HubManagerSettings, file: TFile): string | null {
+export function whyBlockedByTag(app: App, settings: HubManagerSettings, file: TFile): string | null {
 	const tag = neverPublishTagIn(app.metadataCache.getFileCache(file), settings.neverPublishTags);
 	return tag ? `it's tagged ${tag}, which is never published` : null;
 }
@@ -424,7 +424,7 @@ export class Publisher {
 	 * path), not a bare path, which other readers resolve against themselves.
 	 * Only if the publication has no address does it fall back to the path.
 	 */
-	private wikilinkResolver(client: PdsClient, from: TFile, pubUrl: string): WikilinkResolver {
+	wikilinkResolver(client: PdsClient, from: TFile, pubUrl: string): WikilinkResolver {
 		return (target: string) => {
 			const linkpath = target.split("#")[0] ?? target;
 			const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, from.path);
@@ -446,7 +446,7 @@ export class Publisher {
 	 * out of the text, and the preview says so. Past the lexicon's limit of
 	 * MAX_IMAGES, the rest are left out too.
 	 */
-	private async preparePictures(
+	async preparePictures(
 		file: TFile,
 		embeds: ImageEmbed[],
 	): Promise<{ pictures: Picture[]; pictureProblems: string[]; indexOf: (embed: ImageEmbed) => number | null }> {
@@ -826,14 +826,14 @@ interface Draft {
 	cover: CoverResult;
 }
 
-interface Picture {
+export interface Picture {
 	/** As written in the embed, e.g. `diagram.png`: the sidecar's `name`. */
 	name: string;
 	alt: string;
 	prepared: PreparedCover;
 }
 
-function fail(what: string, error: unknown): void {
+export function fail(what: string, error: unknown): void {
 	const message = error instanceof Error ? error.message : String(error);
 	console.error(`[hub-manager] ${what}`, error);
 	new Notice(`HubManager: ${what}: ${message}`, 10000);
@@ -841,7 +841,7 @@ function fail(what: string, error: unknown): void {
 
 // ── Dialogs ─────────────────────────────────────────────────────────────
 
-function row(parent: HTMLElement, label: string, value: string, warn = false): void {
+export function row(parent: HTMLElement, label: string, value: string, warn = false): void {
 	const line = parent.createEl("p");
 	line.createEl("strong", { text: `${label}: ` });
 	const span = line.createSpan({ text: value });
@@ -1029,11 +1029,13 @@ class PreviewModal extends Modal {
 }
 
 /** Type the title to confirm. It stops the accident, not the intention. */
-class UnpublishModal extends Modal {
+export class UnpublishModal extends Modal {
 	constructor(
 		app: App,
 		private title: string,
 		private onConfirm: () => void,
+		/** What goes, when it isn't a hosted item's records. */
+		private what?: string,
 	) {
 		super(app);
 	}
@@ -1042,7 +1044,7 @@ class UnpublishModal extends Modal {
 		const { contentEl } = this;
 		contentEl.createEl("h3", { text: "Unpublish this item?" });
 		contentEl.createEl("p", {
-			text: "This deletes its record, MyHub sidecar and Semble cards from your PDS straight away, and the PDS then clears away its pictures. Its page stops working, and anything linking to the record breaks.",
+			text: this.what ?? "This deletes its record, MyHub sidecar and Semble cards from your PDS straight away, and the PDS then clears away its pictures. Its page stops working, and anything linking to the record breaks.",
 		});
 		contentEl.createEl("p", {
 			text: "Publishing it again later makes a new record, not the old one back. The note itself stays in your vault, unchanged apart from losing its rkey.",

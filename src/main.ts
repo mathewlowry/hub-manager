@@ -23,6 +23,7 @@
  */
 
 import { Platform, Plugin, TFile, normalizePath } from "obsidian";
+import { canPublishCurated, canUnpublishCurated, publishCuratedActive, unpublishCuratedActive } from "./curatedPublishing";
 import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
 import { newHostedItem } from "./newHosted";
@@ -142,6 +143,27 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canUnpublish(this.app, this.settings)) return false;
 				if (!checking) this.publisher.unpublishActive();
+				return true;
+			},
+		});
+
+		// Curated items (0.18.0): Semble cards and a sidecar, no publication.
+		this.addCommand({
+			id: "publish-curated-item",
+			name: "Publish curated item",
+			checkCallback: (checking) => {
+				if (!canPublishCurated(this.app, this.settings)) return false;
+				if (!checking) void publishCuratedActive(this.app, this.settings, this.publisher);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "unpublish-curated-item",
+			name: "Unpublish curated item",
+			checkCallback: (checking) => {
+				if (!canUnpublishCurated(this.app, this.settings)) return false;
+				if (!checking) unpublishCuratedActive(this.app, this.publisher);
 				return true;
 			},
 		});

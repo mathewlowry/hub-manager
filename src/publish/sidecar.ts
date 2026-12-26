@@ -27,8 +27,14 @@ const TYPES = ["like", "think", "do"];
 const QUALITY_RANKS: Record<string, number> = { normal: 0, best: 10 };
 
 export interface SidecarInput {
-	/** The document's address: the sidecar's subject. */
+	/** The document's address (curated: the Semble card's): the sidecar's subject. */
 	subject: string;
+	/** Absent means hosted. */
+	source?: "hosted" | "curated";
+	/** Curated only (a document carries its own tags): the hub tags. */
+	tags?: string[];
+	/** Curated only: the commentary, as Markdown. */
+	body?: string;
 	type: unknown;
 	quality: unknown;
 	version: unknown;
@@ -47,7 +53,9 @@ export interface SidecarRecord {
 	$type: "ai.myhub.sidecar";
 	subject: string;
 	item: {
-		source: "hosted";
+		source: "hosted" | "curated";
+		tags?: string[];
+		body?: string;
 		classification?: Array<{ vocabulary: string; value: string }>;
 		rating?: { scale: string; label: string; rank: number };
 		versions?: { number?: number; permanent?: boolean; previous?: string; current?: string };
@@ -76,14 +84,24 @@ export function withPrevious(record: SidecarRecord, previousUri: string): Sideca
 }
 
 export function buildSidecar(input: SidecarInput): BuiltSidecar {
-	const summary: string[] = ["hosted"];
+	const source = input.source ?? "hosted";
+	const summary: string[] = [source];
 	const warnings: string[] = [];
 	const record: SidecarRecord = {
 		$type: "ai.myhub.sidecar",
 		subject: input.subject,
-		item: { source: "hosted" },
+		item: { source },
 		updatedAt: input.now,
 	};
+	if (input.tags?.length) {
+		record.item.tags = input.tags.slice(0, 100);
+		summary.push(`${record.item.tags.length} tags`);
+		if (input.tags.length > 100) warnings.push("only the first 100 tags fit");
+	}
+	if (input.body) {
+		record.item.body = input.body;
+		summary.push("your commentary");
+	}
 
 	// Type. Absent is fine: a wiki page that isn't also a hub item.
 	const type = text(input.type).toLowerCase();
@@ -93,7 +111,7 @@ export function buildSidecar(input: SidecarInput): BuiltSidecar {
 	} else if (type) {
 		warnings.push(`type "${text(input.type)}" isn't like, think or do, so no Type is sent`);
 	} else {
-		summary.push("no Type (a wiki page only)");
+		summary.push(source === "curated" ? "no Type" : "no Type (a wiki page only)");
 	}
 
 	// The Best. Absent or "normal" writes nothing.

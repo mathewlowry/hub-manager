@@ -268,8 +268,13 @@ written yet, because the hub's item URL pattern is still an open question.
 
 Publishes a **hosted** item as a `site.standard.document` record on your PDS —
 the record standard.site readers show. Each publish also writes a MyHub sidecar
-record and uploads the pictures inside the text. Curated items are not published
-yet.
+record and uploads the pictures inside the text.
+
+**Curated items** *(0.18.0)*. **Publish curated item** writes a Semble card for
+the note's `target_url` (without `utm_` codes), a Semble note card with your
+commentary and hashtags, and a MyHub sidecar. No publication is needed. Only a
+note in the curated folder with `source: curated` and `publish: true`, not
+`visibility: private`. **Unpublish curated item** removes all three.
 
 **Semble cards** *(0.16.0)*. Publishing also writes a `network.cosmik.card` for
 the page (under the document's key) and, when the note has `hub_tags`, a note

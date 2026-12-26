@@ -11,7 +11,7 @@
 
 export const CARD_COLLECTION = "network.cosmik.card";
 
-const NOTE_LIMIT = 10000;
+export const NOTE_LIMIT = 10000;
 
 export interface StrongRef {
 	uri: string;
@@ -55,7 +55,17 @@ export function noteText(tags: string[]): string {
 	return text;
 }
 
-export function buildUrlCard(input: { url: string; title: string; description?: string; createdAt: string }): Record<string, unknown> {
+export function buildUrlCard(input: {
+	url: string;
+	title: string;
+	description?: string;
+	createdAt: string;
+	/** Curated items only: what the note records about the source. */
+	author?: string;
+	siteName?: string;
+	publishedDate?: string;
+	imageUrl?: string;
+}): Record<string, unknown> {
 	return {
 		$type: CARD_COLLECTION,
 		type: "URL",
@@ -66,6 +76,10 @@ export function buildUrlCard(input: { url: string; title: string; description?: 
 				$type: `${CARD_COLLECTION}#urlMetadata`,
 				title: input.title,
 				...(input.description ? { description: input.description } : {}),
+				...(input.author ? { author: input.author } : {}),
+				...(input.siteName ? { siteName: input.siteName } : {}),
+				...(input.publishedDate ? { publishedDate: input.publishedDate } : {}),
+				...(input.imageUrl ? { imageUrl: input.imageUrl } : {}),
 			},
 		},
 		createdAt: input.createdAt,
