@@ -44,7 +44,7 @@ export interface SidecarInput {
 	currentUri?: string;
 	/** `permanent: true` on an archived version. */
 	permanent?: unknown;
-	/** `interim_url`: where the item is live today, outside the PDS. */
+	/** `interim_url`: where the item is or was live outside the PDS. One address or a list. */
 	interimUrl: unknown;
 	now: string;
 }
@@ -76,6 +76,25 @@ export interface BuiltSidecar {
 
 function text(value: unknown): string {
 	return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+}
+
+/** The lexicon's limit for `legacy`. */
+const MAX_LEGACY = 20;
+
+/**
+ * A note's old addresses, from `interim_url` (one address or a list), each once.
+ * `bad` holds what isn't a web address or doesn't fit, for the preview.
+ */
+export function legacyAddresses(value: unknown): { addresses: string[]; bad: string[] } {
+	const addresses: string[] = [];
+	const bad: string[] = [];
+	for (const entry of Array.isArray(value) ? value : [value]) {
+		const address = text(entry);
+		if (!address || addresses.includes(address)) continue;
+		if (/^https?:\/\/\S+$/.test(address) && addresses.length < MAX_LEGACY) addresses.push(address);
+		else bad.push(address);
+	}
+	return { addresses, bad };
 }
 
 /** Step 4: the previous version became known after the sidecar was built. */
@@ -147,17 +166,14 @@ export function buildSidecar(input: SidecarInput): BuiltSidecar {
 		summary.push(parts.filter(Boolean).join(", "));
 	}
 
-	// Old addresses: `interim_url` only, for now. Old myhub.ai addresses from
-	// `slug` wait for the migration, when a note can say it was migrated.
-	const interim = text(input.interimUrl);
-	if (interim) {
-		if (/^https?:\/\/\S+$/.test(interim)) {
-			record.legacy = [interim];
-			summary.push(`old address ${interim}`);
-		} else {
-			warnings.push(`interim_url "${interim}" isn't a web address, so it's left out`);
-		}
+	// Old addresses: `interim_url` only. The import writes each item's old
+	// myhub.ai address there.
+	const { addresses, bad } = legacyAddresses(input.interimUrl);
+	if (addresses.length) {
+		record.legacy = addresses;
+		summary.push(`old address${addresses.length > 1 ? "es" : ""} ${addresses.join(", ")}`);
 	}
+	for (const address of bad) warnings.push(`interim_url "${address}" isn't a web address (or is past the 20th), so it's left out`);
 
 	return { record, summary, warnings };
 }

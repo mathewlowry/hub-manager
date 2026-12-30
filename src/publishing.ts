@@ -167,7 +167,13 @@ export function hubTags(fm: Frontmatter): string[] {
  * anyone's vault.
  */
 export function whyNotPublishable(app: App, settings: HubManagerSettings, file: TFile, requireFlag = true): string | null {
-	return outsideFence(app, settings, file, requireFlag) ?? whyBlockedByTag(app, settings, file);
+	return outsideFence(app, settings, file, requireFlag) ?? whyPrivate(app, file) ?? whyBlockedByTag(app, settings, file);
+}
+
+/** As for curated items and Overviews: a private note is never sent. */
+function whyPrivate(app: App, file: TFile): string | null {
+	const visibility = str(frontmatterOf(app, file).visibility).toLowerCase();
+	return visibility === "private" ? "it's marked visibility: private, and these records are public" : null;
 }
 
 /**
@@ -567,12 +573,15 @@ export class Publisher {
 				? await client.updateDocument(draft.rkey, record)
 				: await client.createDocument(record);
 
-			// On publish only `rkey` changes, plus `published_at` when the note
-			// had none (batch 2a, fix 1) — written as a bare date, like the rest.
+			// On publish only `rkey` changes, plus `slug` and `published_at` when
+			// the note had none (batch 2a, fix 1) — written as a bare date, like the rest.
 			const rkey = client.rkey(ref.uri);
 			await this.app.fileManager.processFrontMatter(file, (fm) => {
 				fm.rkey = rkey;
 				if (draft.date.writeBack) fm.published_at = draft.date.publishedAt.slice(0, 10);
+				// The address is fixed at first publish (Mathew, 2026-12-30), so
+				// renaming or moving the note later changes nothing public.
+				if (!str(fm.slug) && !draft.path.endsWith("/")) fm.slug = draft.path.slice(1);
 			});
 
 			// Step 2b.5: the Semble cards. Independent of the sidecar below: a

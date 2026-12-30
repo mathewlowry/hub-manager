@@ -28,7 +28,7 @@ import {
 	shorten,
 } from "./publish/overview";
 import { buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION } from "./publish/record";
-import { SIDECAR_COLLECTION } from "./publish/sidecar";
+import { legacyAddresses, SIDECAR_COLLECTION } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown } from "./publish/transform";
 import {
 	chooseDate,
@@ -90,6 +90,8 @@ interface OverviewDraft {
 	tags: string[];
 	date: ChosenDate;
 	members: Member[];
+	/** Old addresses (`interim_url`), for redirects. */
+	legacy: string[];
 	warnings: string[];
 }
 
@@ -128,6 +130,7 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 	const markdown = transformObsidianMarkdown(withoutPictures, publisher.wikilinkResolver(client, file, hubUrl)).text.trim();
 	const slug = deriveDocumentPath(file.path, settings.overviewsFolder, str(fm.slug) || undefined);
 	const tags = selectionTags(app, file);
+	const old = legacyAddresses(fm.interim_url);
 
 	return {
 		rkey: str(fm.rkey),
@@ -138,7 +141,11 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 		tags,
 		date: chooseDate(fm.published_at, new Date().toISOString()),
 		members: membersOf(tags, hubUrl, await loadRecords(client)),
-		warnings: embeds.length ? ["pictures in an Overview's text aren't published yet"] : [],
+		legacy: old.addresses,
+		warnings: [
+			...(embeds.length ? ["pictures in an Overview's text aren't published yet"] : []),
+			...old.bad.map((address) => `interim_url "${address}"`),
+		],
 	};
 }
 
@@ -155,6 +162,8 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 		rkey = client.rkey(uri);
 		await app.fileManager.processFrontMatter(file, (fm) => {
 			fm.rkey = rkey;
+			// The address is fixed at first publish.
+			if (draft.markdown && !str(fm.slug)) fm.slug = draft.path.replace(/^\/overviews\//, "");
 			if (draft.date.writeBack) fm.published_at = draft.date.publishedAt.slice(0, 10);
 		});
 	};
@@ -202,6 +211,7 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 			$type: SIDECAR_COLLECTION,
 			subject,
 			selection: { anyTags: draft.tags },
+			...(draft.legacy.length ? { legacy: draft.legacy } : {}),
 			updatedAt: now,
 		});
 
@@ -302,7 +312,8 @@ class OverviewPreview extends Modal {
 		row(contentEl, "Address", d.markdown ? `${d.hubUrl}${d.path}` : `a page under ${d.hubUrl}/overviews/`);
 		row(contentEl, "Text", d.markdown ? "yes: published as its own page, with a Semble card" : "none: a Semble collection and its page only");
 		row(contentEl, "Items it gathers now", d.members.length ? `${d.members.length}: ${d.members.map((m) => m.title).join("; ")}` : "none yet", !d.members.length);
-		for (const warning of d.warnings) row(contentEl, "Left out", warning, true);
+		if (d.legacy.length) row(contentEl, "Old addresses", d.legacy.join(", "));
+	for (const warning of d.warnings) row(contentEl, "Left out", warning, true);
 		const note = contentEl.createEl("p", { text: "These are public records, and the collection appears on your Semble profile." });
 		note.style.color = "var(--text-muted)";
 

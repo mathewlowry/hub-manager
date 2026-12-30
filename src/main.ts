@@ -23,6 +23,7 @@
  */
 
 import { Platform, Plugin, TFile, normalizePath } from "obsidian";
+import { checkPublished } from "./checkPublished";
 import { canPublishCurated, canUnpublishCurated, publishCuratedActive, unpublishCuratedActive } from "./curatedPublishing";
 import { canEditHubItem, editHubItem } from "./editItem";
 import { canHubIt, hubIt } from "./hubIt";
@@ -186,6 +187,17 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canUnpublishOverview(this.app, this.settings)) return false;
 				if (!checking) unpublishOverviewActive(this.app, this.publisher);
+				return true;
+			},
+		});
+
+		// Read-only: reads your records and notes, writes one report note.
+		this.addCommand({
+			id: "check-published-items",
+			name: "Check published items",
+			checkCallback: (checking) => {
+				if (!Platform.isDesktopApp) return false;
+				if (!checking) void checkPublished(this.app, this.settings, this.publisher);
 				return true;
 			},
 		});
