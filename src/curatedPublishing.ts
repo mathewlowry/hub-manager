@@ -113,14 +113,14 @@ export async function publishCuratedActive(app: App, settings: HubManagerSetting
 	}
 	try {
 		const client = await publisher.connect();
-		const draft = await prepare(app, settings, publisher, client, file);
-		new CuratedPreview(app, draft, () => void send(app, settings, client, file, draft)).open();
+		const draft = await prepareCurated(app, settings, publisher, client, file);
+		new CuratedPreview(app, draft, () => void sendCurated(app, settings, client, file, draft)).open();
 	} catch (error) {
 		fail("could not prepare the publish", error);
 	}
 }
 
-async function prepare(app: App, settings: HubManagerSettings, publisher: Publisher, client: PdsClient, file: TFile): Promise<CuratedDraft> {
+export async function prepareCurated(app: App, settings: HubManagerSettings, publisher: Publisher, client: PdsClient, file: TFile): Promise<CuratedDraft> {
 	const fm = frontmatterOf(app, file);
 	const rkey = str(fm.rkey);
 	const content = await app.vault.read(file);
@@ -177,7 +177,8 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 	};
 }
 
-async function send(app: App, settings: HubManagerSettings, client: PdsClient, file: TFile, draft: CuratedDraft): Promise<void> {
+/** `bulk`: no notices, tag records or Overview refresh, and failures are thrown. */
+export async function sendCurated(app: App, settings: HubManagerSettings, client: PdsClient, file: TFile, draft: CuratedDraft, bulk = false): Promise<void> {
 	// Checked again: the note could have changed while the preview was open.
 	const reason = whyNotPublishableCurated(app, settings, file) ?? (str(frontmatterOf(app, file).rkey) === draft.rkey ? null : "the note changed while the preview was open");
 	if (reason) {
@@ -243,6 +244,7 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 			};
 		}
 		await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
+		if (bulk) return;
 
 		try {
 			const clashes = await writeTagRecords(client, draft.tagPlan);
@@ -254,6 +256,7 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 		await refreshOverviews(client);
 		new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}" (Semble card and MyHub sidecar).`, 8000);
 	} catch (error) {
+		if (bulk) throw error;
 		fail(rkey === draft.rkey && !draft.rkey ? "publishing failed, and nothing was changed" : `"${draft.title}" is only partly published. Publish it again to finish`, error);
 	}
 }

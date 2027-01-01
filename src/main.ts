@@ -22,6 +22,7 @@
  * Every one of these commands is invoked deliberately.
  */
 
+import { dryRunEverything, isPublishingEverything, publishEverything, stopPublishingEverything } from "./bulkPublish";
 import { Platform, Plugin, TFile, normalizePath } from "obsidian";
 import { checkPublished } from "./checkPublished";
 import { canPublishCurated, canUnpublishCurated, publishCuratedActive, unpublishCuratedActive } from "./curatedPublishing";
@@ -209,6 +210,37 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!Platform.isDesktopApp) return false;
 				if (!checking) void checkPublished(this.app, this.settings, this.publisher);
+				return true;
+			},
+		});
+
+		// Publish everything (0.24.0). The dry run sends nothing.
+		this.addCommand({
+			id: "publish-everything-dry-run",
+			name: "Publish everything: dry run (sends nothing)",
+			checkCallback: (checking) => {
+				if (!Platform.isDesktopApp) return false;
+				if (!checking) void dryRunEverything(this.app, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "publish-everything",
+			name: "Publish everything",
+			checkCallback: (checking) => {
+				if (!Platform.isDesktopApp || isPublishingEverything()) return false;
+				if (!checking) void publishEverything(this.app, this.settings, this.publisher);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "stop-publishing-everything",
+			name: "Stop publishing everything",
+			checkCallback: (checking) => {
+				if (!isPublishingEverything()) return false;
+				if (!checking) stopPublishingEverything();
 				return true;
 			},
 		});

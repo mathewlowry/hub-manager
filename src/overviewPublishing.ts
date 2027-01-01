@@ -8,7 +8,8 @@
  * the note keeps a single `rkey` (and `note_rkey`).
  *
  * Plan: `projects/MyHub/planning/HubManager publishing - batch 3 Overviews plan.md`.
- * Pictures in an Overview's text are not handled yet. Desktop only.
+ * Pictures in the text are uploaded and listed in the sidecar, as for hosted
+ * items. Desktop only.
  */
 
 import { App, Modal, Notice, Platform, Setting, TFile } from "obsidian";
@@ -16,7 +17,7 @@ import { loadRecords, syncOverviews } from "./overviewSync";
 import { isInside } from "./paths";
 import { PdsClient } from "./publish/atproto";
 import { buildNoteCard, buildUrlCard, CARD_COLLECTION, hashtagsFor, noteBelongsTo, noteText } from "./publish/cards";
-import { findImageEmbeds, replaceImageEmbeds } from "./publish/images";
+import { blobUrl, fillImageUrls, findImageEmbeds, replaceImageEmbeds } from "./publish/images";
 import {
 	collectionDescription,
 	COLLECTION_COLLECTION,
@@ -27,7 +28,7 @@ import {
 	overviewAddress,
 	shorten,
 } from "./publish/overview";
-import { buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION } from "./publish/record";
+import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION } from "./publish/record";
 import { legacyAddresses, SIDECAR_COLLECTION } from "./publish/sidecar";
 import { markdownToPlainText, transformObsidianMarkdown } from "./publish/transform";
 import {
@@ -35,6 +36,7 @@ import {
 	ChosenDate,
 	fail,
 	frontmatterOf,
+	Picture,
 	Publisher,
 	row,
 	splitLeadingHeading,
@@ -93,6 +95,8 @@ interface OverviewDraft {
 	/** Old addresses (`interim_url`), for redirects. */
 	legacy: string[];
 	warnings: string[];
+	/** Pictures inside the text, in placeholder order. */
+	pictures: Picture[];
 }
 
 export async function publishOverviewActive(app: App, settings: HubManagerSettings, publisher: Publisher): Promise<void> {
@@ -110,14 +114,14 @@ export async function publishOverviewActive(app: App, settings: HubManagerSettin
 	}
 	try {
 		const client = await publisher.connect();
-		const draft = await prepare(app, settings, publisher, client, file);
-		new OverviewPreview(app, draft, () => void send(app, settings, client, file, draft)).open();
+		const draft = await prepareOverview(app, settings, publisher, client, file);
+		new OverviewPreview(app, draft, () => void sendOverview(app, settings, client, file, draft)).open();
 	} catch (error) {
 		fail("could not prepare the publish", error);
 	}
 }
 
-async function prepare(app: App, settings: HubManagerSettings, publisher: Publisher, client: PdsClient, file: TFile): Promise<OverviewDraft> {
+export async function prepareOverview(app: App, settings: HubManagerSettings, publisher: Publisher, client: PdsClient, file: TFile): Promise<OverviewDraft> {
 	const publication = await client.getPublication(client.rkey(settings.publicationUri));
 	const hubUrl = String(publication?.value?.url ?? "").trim().replace(/\/+$/, "");
 	if (!hubUrl) throw new Error("the chosen publication has no web address, or isn't on your PDS. Choose one again");
@@ -126,8 +130,9 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 	const content = await app.vault.read(file);
 	const { heading, rest } = splitLeadingHeading(content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, ""));
 	const embeds = findImageEmbeds(rest);
-	const withoutPictures = replaceImageEmbeds(rest, embeds, () => null);
-	const markdown = transformObsidianMarkdown(withoutPictures, publisher.wikilinkResolver(client, file, hubUrl)).text.trim();
+	const { pictures, pictureProblems, indexOf } = await publisher.preparePictures(file, embeds);
+	const withPictures = replaceImageEmbeds(rest, embeds, indexOf);
+	const markdown = transformObsidianMarkdown(withPictures, publisher.wikilinkResolver(client, file, hubUrl)).text.trim();
 	const slug = deriveDocumentPath(file.path, settings.overviewsFolder, str(fm.slug) || undefined);
 	const tags = selectionTags(app, file);
 	const old = legacyAddresses(fm.interim_url);
@@ -143,16 +148,19 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 		members: membersOf(tags, hubUrl, await loadRecords(client)),
 		legacy: old.addresses,
 		warnings: [
-			...(embeds.length ? ["pictures in an Overview's text aren't published yet"] : []),
+			...pictureProblems,
 			...old.bad.map((address) => `interim_url "${address}"`),
 		],
+		pictures,
 	};
 }
 
-async function send(app: App, settings: HubManagerSettings, client: PdsClient, file: TFile, draft: OverviewDraft): Promise<void> {
+/** `bulk`: no notices or collection links, and failures are thrown. */
+export async function sendOverview(app: App, settings: HubManagerSettings, client: PdsClient, file: TFile, draft: OverviewDraft, bulk = false): Promise<void> {
 	// Checked again: the note could have changed while the preview was open.
 	const reason = whyNotPublishableOverview(app, settings, file) ?? (str(frontmatterOf(app, file).rkey) === draft.rkey ? null : "the note changed while the preview was open");
 	if (reason) {
+		if (bulk) throw new Error(reason);
 		new Notice(`HubManager: not published, because ${reason}.`);
 		return;
 	}
@@ -174,6 +182,14 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 		const existing = rkey ? await client.getRecordAt(COLLECTION_COLLECTION, rkey) : null;
 		let subject = "";
 
+		// Pictures first: if one fails, no page is left pointing at nothing.
+		const blobs: BlobRef[] = [];
+		for (const picture of draft.pictures) blobs.push(await client.uploadBlob(picture.prepared.data, picture.prepared.mimeType));
+		const markdown = fillImageUrls(
+			draft.markdown,
+			blobs.map((blob) => blobUrl(client.pdsUrl, client.did, blob.ref.$link)),
+		);
+
 		// The document comes first when there is one: it sets the shared key.
 		if (draft.markdown) {
 			const record = buildDocumentRecord({
@@ -183,8 +199,8 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 				tags: draft.tags.slice(0, 100),
 				publishedAt: createdAt,
 				updatedAt: rkey ? now : undefined,
-				markdown: draft.markdown,
-				plainText: markdownToPlainText(draft.markdown),
+				markdown,
+				plainText: markdownToPlainText(markdown),
 			}) as unknown as Record<string, unknown>;
 			const ref = rkey ? await client.putRecordAt(DOCUMENT_COLLECTION, rkey, record) : await client.createRecordIn(DOCUMENT_COLLECTION, record);
 			subject = ref.uri;
@@ -211,6 +227,10 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 			$type: SIDECAR_COLLECTION,
 			subject,
 			selection: { anyTags: draft.tags },
+			// The sidecar is what keeps the pictures on the PDS.
+			...(blobs.length
+				? { item: { source: "hosted", images: draft.pictures.map((picture, i) => ({ name: picture.name, image: blobs[i], ...(picture.alt ? { alt: picture.alt } : {}) })) } }
+				: {}),
 			...(draft.legacy.length ? { legacy: draft.legacy } : {}),
 			updatedAt: now,
 		});
@@ -241,12 +261,14 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 			});
 		}
 
+		if (bulk) return;
 		const [result] = await syncOverviews(client, rkey);
 		new Notice(
 			`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}". Semble collection: ${result?.added.length ?? 0} added, ${result?.removed ?? 0} removed.`,
 			8000,
 		);
 	} catch (error) {
+		if (bulk) throw error;
 		fail(rkey ? `"${draft.title}" is only partly published. Publish it again to finish` : "publishing failed, and nothing was changed", error);
 	}
 }
@@ -310,6 +332,7 @@ class OverviewPreview extends Modal {
 		row(contentEl, "Name", shorten(d.title, NAME_LIMIT));
 		row(contentEl, "Tags it gathers", d.tags.join(", "));
 		row(contentEl, "Address", d.markdown ? `${d.hubUrl}${d.path}` : `a page under ${d.hubUrl}/overviews/`);
+		if (d.pictures.length) row(contentEl, "Pictures in the text", d.pictures.map((p) => p.name).join(", "));
 		row(contentEl, "Text", d.markdown ? "yes: published as its own page, with a Semble card" : "none: a Semble collection and its page only");
 		row(contentEl, "Items it gathers now", d.members.length ? `${d.members.length}: ${d.members.map((m) => m.title).join("; ")}` : "none yet", !d.members.length);
 		if (d.legacy.length) row(contentEl, "Old addresses", d.legacy.join(", "));

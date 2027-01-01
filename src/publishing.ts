@@ -686,6 +686,17 @@ export class Publisher {
 		await client.deleteRecordAt(CARD_COLLECTION, rkey);
 	}
 
+	/**
+	 * One note as part of "Publish everything": no preview, no tag records (they
+	 * are written once at the end), and any failure is thrown.
+	 */
+	async publishInBulk(client: PdsClient, file: TFile, pubUrl: string, opts: { archived?: boolean; currentUri?: string } = {}): Promise<void> {
+		const draft = await this.prepare(client, file, pubUrl, opts);
+		const result = await this.publishOne(client, file, { ...draft, tagPlan: { tags: [], problem: "" } });
+		const error = result.sidecarError ?? result.cardError;
+		if (error) throw error;
+	}
+
 	// ── Publish new version (step 4) ────────────────────────────────────
 
 	/**

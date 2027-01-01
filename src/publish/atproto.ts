@@ -78,6 +78,9 @@ export class PdsClient {
 		this._pdsUrl = pds.replace(/\/+$/, "");
 	}
 
+	/** Set for a long run: awaited before each request, with its write points. */
+	pace?: (points: number) => Promise<void>;
+
 	// ── Publications ──────────────────────────────────────────────────────
 
 	async createPublication(record: PublicationRecord): Promise<RecordRef> {
@@ -104,6 +107,7 @@ export class PdsClient {
 	// ── Documents ─────────────────────────────────────────────────────────
 
 	async createDocument(record: DocumentRecord): Promise<RecordRef> {
+		await this.pace?.(3);
 		const { uri, cid } = await ok(
 			this.rpc.post("com.atproto.repo.createRecord", {
 				input: {
@@ -117,6 +121,7 @@ export class PdsClient {
 	}
 
 	async updateDocument(rkey: string, record: DocumentRecord): Promise<RecordRef> {
+		await this.pace?.(2);
 		const { uri, cid } = await ok(
 			this.rpc.post("com.atproto.repo.putRecord", {
 				input: {
@@ -149,6 +154,7 @@ export class PdsClient {
 	// ── Blobs ─────────────────────────────────────────────────────────────
 
 	async uploadBlob(data: Uint8Array, mimeType: string): Promise<BlobRef> {
+		await this.pace?.(0);
 		const result = await ok(
 			this.rpc.post("com.atproto.repo.uploadBlob", {
 				input: data,
@@ -162,6 +168,8 @@ export class PdsClient {
 
 	/** Create or replace a record under a key HubManager chose. */
 	async putRecordAt(collection: string, rkey: string, record: Record<string, unknown>): Promise<RecordRef> {
+		// A put can create, so it's counted as a new record.
+		await this.pace?.(3);
 		const { uri, cid } = await ok(
 			this.rpc.post("com.atproto.repo.putRecord", {
 				input: {
@@ -177,6 +185,7 @@ export class PdsClient {
 
 	/** Create a record and let the PDS choose its key. */
 	async createRecordIn(collection: string, record: Record<string, unknown>): Promise<RecordRef> {
+		await this.pace?.(3);
 		const { uri, cid } = await ok(
 			this.rpc.post("com.atproto.repo.createRecord", {
 				input: { repo: this.did, collection: collection as `${string}.${string}.${string}`, record },
@@ -186,6 +195,7 @@ export class PdsClient {
 	}
 
 	async deleteRecordAt(collection: string, rkey: string): Promise<void> {
+		await this.pace?.(1);
 		await ok(
 			this.rpc.post("com.atproto.repo.deleteRecord", {
 				input: { repo: this.did, collection: collection as `${string}.${string}.${string}`, rkey },
@@ -200,6 +210,7 @@ export class PdsClient {
 	// ── Shared ────────────────────────────────────────────────────────────
 
 	private async getRecord(collection: string, rkey: string): Promise<ListedRecord | null> {
+		await this.pace?.(0);
 		try {
 			const data = await ok(
 				this.rpc.get("com.atproto.repo.getRecord", {
@@ -217,6 +228,7 @@ export class PdsClient {
 		const all: ListedRecord[] = [];
 		let cursor: string | undefined;
 		do {
+			await this.pace?.(0);
 			const data = await ok(
 				this.rpc.get("com.atproto.repo.listRecords", {
 					params: {
