@@ -192,7 +192,10 @@ function outsideFence(app: App, settings: HubManagerSettings, file: TFile, requi
 	if (isInside(file, settings.archiveFolder)) return "it's an archived version (those wait for \"Publish revision\")";
 
 	const fm = frontmatterOf(app, file);
-	if (fm.source !== "hosted") return "it isn't marked source: hosted";
+	// Wiki pages carry no `source`: being in the wiki folder makes them hosted.
+	const wikiPage = !str(fm.source) && isInside(file, settings.wikiFolder);
+	if (wikiPage && file.basename.toLowerCase() === "sidebar") return "it's the wiki sidebar (use \"Publish wiki sidebar\")";
+	if (fm.source !== "hosted" && !wikiPage) return "it isn't marked source: hosted";
 	if (fm.permanent === true) return "it's a permanent snapshot";
 	if (requireFlag && fm.publish !== true) return "it doesn't have publish: true";
 	return null;

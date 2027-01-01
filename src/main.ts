@@ -31,6 +31,7 @@ import { newHostedItem } from "./newHosted";
 import { canCreateVersion, createNewVersion } from "./newVersion";
 import { canPublishOverview, canUnpublishOverview, publishOverviewActive, unpublishOverviewActive } from "./overviewPublishing";
 import { canPublish, canPublishNewVersion,canUnpublish, Publisher } from "./publishing";
+import { canPublishSidebar, publishSidebarActive } from "./siteRecord";
 import { HubManagerSettingTab } from "./settingsTab";
 import { HubTagSuggest } from "./tagSuggest";
 import { DEFAULT_SETTINGS, HubManagerSettings } from "./types";
@@ -145,6 +146,16 @@ export default class HubManagerPlugin extends Plugin {
 			checkCallback: (checking) => {
 				if (!canUnpublish(this.app, this.settings)) return false;
 				if (!checking) this.publisher.unpublishActive();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "publish-wiki-sidebar",
+			name: "Publish wiki sidebar",
+			checkCallback: (checking) => {
+				if (!canPublishSidebar(this.app, this.settings)) return false;
+				if (!checking) void publishSidebarActive(this.app, this.settings, this.publisher);
 				return true;
 			},
 		});

@@ -64,6 +64,8 @@ export interface HubManagerSettings {
 	neverPublishTags: string;
 	/** Write a public `org.hypercerts.vocab.tag` record for each published tag. */
 	publishTagRecords: boolean;
+	/** Notes here are wiki pages: publishable without `source: hosted`. */
+	wikiFolder: string;
 
 	/**
 	 * Open a newly created item beside the note it came from.
@@ -138,6 +140,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 	allowNewTags: true,
 	neverPublishTags: "busdev",
 	publishTagRecords: true,
+	wikiFolder: "hub/site/wiki",
 
 	openBeside: true,
 	warnOnMissingSlug: true,

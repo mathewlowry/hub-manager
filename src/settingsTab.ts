@@ -105,6 +105,16 @@ export class HubManagerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Wiki folder")
+			.setDesc("Notes here with publish: true can be published as hosted pages without source: hosted. The note called sidebar is published with Publish wiki sidebar.")
+			.addText((text) =>
+				text.setValue(this.plugin.settings.wikiFolder).onChange(async (value) => {
+					this.plugin.settings.wikiFolder = value.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("Publish tag records")
 			.setDesc("When an item is published, also publish each of its tags and their parents, with definition and other spellings from the hub tag list. Private and never-publish tags are left out. These records are public.")
 			.addToggle((toggle) =>
