@@ -105,6 +105,16 @@ export class HubManagerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Publish tag records")
+			.setDesc("When an item is published, also publish each of its tags and their parents, with definition and other spellings from the hub tag list. Private and never-publish tags are left out. These records are public.")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.publishTagRecords).onChange(async (value) => {
+					this.plugin.settings.publishTagRecords = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("Allow new tags")
 			.setDesc('Let an unmatched string be created from the field, offered as "Create tag: …".')
 			.addToggle((toggle) =>

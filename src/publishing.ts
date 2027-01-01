@@ -70,6 +70,7 @@ import { PdsClient, ListedRecord } from "./publish/atproto";
 import { buildNoteCard, buildUrlCard, CARD_COLLECTION, noteBelongsTo, noteText } from "./publish/cards";
 import { BlobRef, buildDocumentRecord, deriveDocumentPath, DOCUMENT_COLLECTION, DocumentRecord } from "./publish/record";
 import { buildSidecar, BuiltSidecar, SIDECAR_COLLECTION, withPrevious } from "./publish/sidecar";
+import { describeTagPlan, planTagRecords, TagPlan, writeTagRecords } from "./tagRecords";
 import { markdownToPlainText, transformObsidianMarkdown, WikilinkResolver } from "./publish/transform";
 import { HubManagerSettings } from "./types";
 
@@ -415,6 +416,7 @@ export class Publisher {
 			droppedDescription,
 			date: chooseDate(fm.published_at, new Date().toISOString()),
 			tags: hubTags(fm),
+			tagPlan: await planTagRecords(this.app, settings, hubTags(fm)),
 			markdown,
 			references,
 			cover: await prepareCover(this.app, fm.coverImage, file.path),
@@ -517,6 +519,7 @@ export class Publisher {
 			const verb = draft.rkey ? "updated" : "published";
 			if (result.sidecarError) fail(`"${draft.title}" was ${verb}, but its MyHub sidecar wasn't written. Publish it again to retry`, result.sidecarError);
 			if (result.cardError) fail(`"${draft.title}" was ${verb}, but its Semble cards weren't written. Publish it again to retry`, result.cardError);
+			if (result.tagError) fail(`"${draft.title}" was ${verb}, but its tag records weren't all written. Publish it again to retry`, result.tagError);
 			if (!result.sidecarError && !result.cardError)
 				new Notice(`HubManager: ${verb} "${draft.title}", with its MyHub sidecar${draft.cardUrl ? " and Semble card" : ". No Semble card: the publication has no web address"}.`, 8000);
 		} catch (error) {
@@ -535,7 +538,7 @@ export class Publisher {
 		file: TFile,
 		draft: Draft,
 		previousUri?: string,
-	): Promise<{ uri: string; sidecarError?: unknown; cardError?: unknown }> {
+	): Promise<{ uri: string; sidecarError?: unknown; cardError?: unknown; tagError?: unknown }> {
 		{
 			const coverImage =
 				draft.cover.kind === "ready"
@@ -593,6 +596,15 @@ export class Publisher {
 				cardError = error;
 			}
 
+			// Tag records, independent of the cards and the sidecar.
+			let tagError: unknown;
+			try {
+				const clashes = await writeTagRecords(client, draft.tagPlan);
+				if (clashes.length) new Notice(`HubManager: no tag record for ${clashes.join(", ")}.`, 10000);
+			} catch (error) {
+				tagError = error;
+			}
+
 			// Step 2b.2: the sidecar, under the document's key. The document is
 			// already out and the note updated, so a failure here only means
 			// "publish again", never a half-changed note.
@@ -612,9 +624,9 @@ export class Publisher {
 				}
 				await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
 			} catch (error) {
-				return { uri: ref.uri, sidecarError: error, cardError };
+				return { uri: ref.uri, sidecarError: error, cardError, tagError };
 			}
-			return { uri: ref.uri, cardError };
+			return { uri: ref.uri, cardError, tagError };
 		}
 	}
 
@@ -728,7 +740,7 @@ export class Publisher {
 			return;
 		}
 
-		let oldResult: { uri: string; sidecarError?: unknown; cardError?: unknown };
+		let oldResult: { uri: string; sidecarError?: unknown; cardError?: unknown; tagError?: unknown };
 		try {
 			oldResult = await this.publishOne(client, archived, oldDraft);
 		} catch (error) {
@@ -736,7 +748,7 @@ export class Publisher {
 			return;
 		}
 
-		let newResult: { uri: string; sidecarError?: unknown; cardError?: unknown };
+		let newResult: { uri: string; sidecarError?: unknown; cardError?: unknown; tagError?: unknown };
 		try {
 			newResult = await this.publishOne(client, file, newDraft, oldResult.uri);
 		} catch (error) {
@@ -748,6 +760,8 @@ export class Publisher {
 		}
 
 		await refreshOverviews(client);
+		const tagError = oldResult.tagError ?? newResult.tagError;
+		if (tagError) fail("both versions are published, but their tag records weren't all written. Publish the new version again to retry", tagError);
 		if (newResult.cardError) fail("both versions are published, but the new version's Semble cards weren't written. Publish it again to retry", newResult.cardError);
 		const missing = [oldResult.sidecarError ? "the old version's" : "", newResult.sidecarError ? "the new version's" : ""].filter(Boolean);
 		if (missing.length)
@@ -834,6 +848,7 @@ interface Draft {
 	droppedDescription: string;
 	date: ChosenDate;
 	tags: string[];
+	tagPlan: TagPlan;
 	markdown: string;
 	references: Array<{ uri: string }>;
 	cover: CoverResult;
@@ -888,6 +903,7 @@ function renderDraft(contentEl: HTMLElement, d: Draft, pubName: string, pubUrl: 
 	if (d.date.unreadable) row(contentEl, "published_at", `"${d.date.unreadable}" isn't a date HubManager can read, so it will be replaced.`, true);
 
 	row(contentEl, "Tags (from hub_tags)", d.tags.length ? d.tags.join(", ") : "none");
+	row(contentEl, "Tag records", describeTagPlan(d.tagPlan), !!d.tagPlan.problem);
 	if (d.droppedDescription)
 		row(contentEl, "Description", `none. "${d.droppedDescription}" is a version number, not a summary, so it's left out. Your note isn't changed.`, true);
 	else row(contentEl, "Description", d.description || "none");

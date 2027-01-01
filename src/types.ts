@@ -62,6 +62,8 @@ export interface HubManagerSettings {
 	 * nested under it. See `neverPublish.ts`.
 	 */
 	neverPublishTags: string;
+	/** Write a public `org.hypercerts.vocab.tag` record for each published tag. */
+	publishTagRecords: boolean;
 
 	/**
 	 * Open a newly created item beside the note it came from.
@@ -135,6 +137,7 @@ export const DEFAULT_SETTINGS: HubManagerSettings = {
 	hubTagsPath: "hub/hub tags.md",
 	allowNewTags: true,
 	neverPublishTags: "busdev",
+	publishTagRecords: true,
 
 	openBeside: true,
 	warnOnMissingSlug: true,

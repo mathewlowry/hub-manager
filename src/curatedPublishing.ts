@@ -39,6 +39,7 @@ import {
 	UnpublishModal,
 	whyBlockedByTag,
 } from "./publishing";
+import { describeTagPlan, planTagRecords, TagPlan, writeTagRecords } from "./tagRecords";
 import { HubManagerSettings } from "./types";
 
 /** The lexicon's limit for `body`, in bytes. */
@@ -97,6 +98,7 @@ interface CuratedDraft {
 	noteText: string;
 	noteCut: boolean;
 	sidecar: BuiltSidecar;
+	tagPlan: TagPlan;
 	pictures: Picture[];
 	pictureProblems: string[];
 }
@@ -169,6 +171,7 @@ async function prepare(app: App, settings: HubManagerSettings, publisher: Publis
 		noteText: note.text,
 		noteCut: note.cut,
 		sidecar,
+		tagPlan: await planTagRecords(app, settings, hubTags(fm)),
 		pictures,
 		pictureProblems,
 	};
@@ -240,6 +243,13 @@ async function send(app: App, settings: HubManagerSettings, client: PdsClient, f
 			};
 		}
 		await client.putRecordAt(SIDECAR_COLLECTION, rkey, sidecar as unknown as Record<string, unknown>);
+
+		try {
+			const clashes = await writeTagRecords(client, draft.tagPlan);
+			if (clashes.length) new Notice(`HubManager: no tag record for ${clashes.join(", ")}.`, 10000);
+		} catch (error) {
+			fail(`"${draft.title}" is published, but its tag records weren't all written. Publish it again to retry`, error);
+		}
 
 		await refreshOverviews(client);
 		new Notice(`HubManager: ${draft.rkey ? "updated" : "published"} "${draft.title}" (Semble card and MyHub sidecar).`, 8000);
@@ -323,6 +333,7 @@ class CuratedPreview extends Modal {
 		if (d.noteCut) row(contentEl, "Cut", "your commentary is too long for Semble, so the note card is shortened. The MyHub record keeps all of it.", true);
 
 		row(contentEl, "MyHub sidecar", d.sidecar.summary.join("; "));
+		row(contentEl, "Tag records", describeTagPlan(d.tagPlan), !!d.tagPlan.problem);
 		for (const warning of d.sidecar.warnings) row(contentEl, "Left out of the sidecar", warning, true);
 		if (d.pictures.length)
 			row(contentEl, "Pictures in your commentary", d.pictures.map((p) => `${p.name} (${formatBytes(p.prepared.data.byteLength)})`).join(", "));

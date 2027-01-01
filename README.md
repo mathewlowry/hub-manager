@@ -315,6 +315,8 @@ reveals where your other notes are.
 
 **Tags** come from `hub_tags`. Obsidian's own `tags` is never published.
 
+**Tag records** *(0.21.0)*. Publishing a hosted item, wiki page or curated item also writes a public `org.hypercerts.vocab.tag` record for each of its tags and their parents: name, definition, other spellings, parent, and for a replaced tag what replaced it. It comes from the hub tag list in tagset format. `yes:` / `no:` examples and counts are never sent, and `private` and never-publish tags get no record. Unpublishing an item leaves its tag records. The setting *Publish tag records* switches this off.
+
 **A cover image over 1MB** is shrunk for the upload: a copy, in memory. Your
 image file is never changed, and the preview tells you it happened.
 
