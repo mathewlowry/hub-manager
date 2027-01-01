@@ -68,3 +68,29 @@ export function parseSidebar(text: string): Sidebar {
 	}
 	return { home, sections: sections.filter((s) => s.entries.length), skipped };
 }
+
+export interface HeaderLink {
+	label: string;
+	url: string;
+	kind: "about" | "contact" | "social";
+}
+
+/**
+ * The hub's header links, from the sidebar note's `header_links` property: one
+ * line each, "Label | https://address". "About" and "Contact" are recognised by
+ * their label; anything else is a social link.
+ */
+export function parseHeaderLinks(value: unknown): { links: HeaderLink[]; bad: string[] } {
+	const links: HeaderLink[] = [];
+	const bad: string[] = [];
+	for (const raw of Array.isArray(value) ? value : []) {
+		const [label, url, ...extra] = String(raw).split("|").map((part) => part.trim());
+		if (!label || !url || extra.length || !/^https?:\/\/\S+$/i.test(url)) {
+			bad.push(String(raw));
+			continue;
+		}
+		const name = label.toLowerCase();
+		links.push({ label, url, kind: name === "about" || name === "contact" ? name : "social" });
+	}
+	return { links, bad };
+}

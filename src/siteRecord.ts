@@ -5,7 +5,7 @@ import { frontmatterOf, fail, Publisher, row, str } from "./publishing";
 import { isInside } from "./paths";
 import { PdsClient } from "./publish/atproto";
 import { DOCUMENT_COLLECTION } from "./publish/record";
-import { parseSidebar, SidebarLink } from "./publish/site";
+import { parseHeaderLinks, parseSidebar, SidebarLink } from "./publish/site";
 import { HubManagerSettings } from "./types";
 
 const SITE_COLLECTION = "ai.myhub.site";
@@ -73,7 +73,12 @@ async function buildSiteFields(app: App, client: PdsClient, file: TFile): Promis
 		}))
 		.filter((section) => section.entries.length);
 
-	return { fields: { wikiHome: home?.uri, wikiSections }, summary, left };
+	// No property: whatever links the record already has are kept.
+	const header = parseHeaderLinks(frontmatterOf(app, file).header_links);
+	left.push(...header.bad.map((line) => `header link "${line}" (write it as Label | https://address)`));
+	summary.push(...header.links.map((l) => `header link: ${l.label}`));
+
+	return { fields: { wikiHome: home?.uri, wikiSections, ...(header.links.length ? { links: header.links } : {}) }, summary, left };
 }
 
 async function send(client: PdsClient, publicationUri: string, built: Built): Promise<void> {
