@@ -115,6 +115,10 @@ export function planEverything(app: App, settings: HubManagerSettings): Plan {
 	return { jobs, held, counts: { pages: pages.length, old: old.length, curated: curated.length, overviews: overviews.length }, tags, points };
 }
 
+/** How long the limits make a run, in words. */
+const howLong = (points: number): string =>
+	points <= 4500 ? "a few minutes" : points <= 32000 ? `at least ${Math.floor(points / 4500)} hour(s)` : `at least ${Math.ceil(points / 32000)} days`;
+
 const reportPath = (settings: HubManagerSettings): string => {
 	const parent = settings.siteFolder.replace(/\/+$/, "").split("/").slice(0, -1).join("/");
 	return `${parent ? `${parent}/` : ""}publish everything report.md`;
@@ -135,7 +139,7 @@ async function writeReport(app: App, settings: HubManagerSettings, plan: Plan, h
 		`- Curated items: ${plan.counts.curated}`,
 		`- Overviews: ${plan.counts.overviews}`,
 		`- Tags: ${plan.tags.length}`,
-		`- About ${plan.points.toLocaleString()} write points, before the Semble collection links. At up to 32,000 a day, at least ${Math.max(1, Math.ceil(plan.points / 32000))} day(s).`,
+		`- About ${plan.points.toLocaleString()} write points, before the Semble collection links. At up to 4,500 an hour and 32,000 a day, that is ${howLong(plan.points)}.`,
 		"",
 		"The wiki sidebar is not included: run \"Publish wiki sidebar\" afterwards.",
 		"",
@@ -286,7 +290,7 @@ async function run(app: App, settings: HubManagerSettings, publisher: Publisher,
 	}
 
 	const path = await writeReport(app, settings, plan, `Publish everything: ${ending}`, [
-		`${plan.jobs.filter((job) => done.has(job.key)).length} of ${plan.jobs.length} steps done. Run "Publish everything" again to carry on.`,
+		`${plan.jobs.filter((job) => done.has(job.key)).length} of ${plan.jobs.length} steps done.${plan.jobs.every((job) => done.has(job.key)) ? "" : ' Run "Publish everything" again to carry on.'}`,
 		...(failures.length ? ["", "## Failed", "", ...failures.map((line) => `- ${line}`)] : []),
 	]);
 	new Notice(`HubManager: ${ending}. See ${path}`, 0);
@@ -315,7 +319,7 @@ class EverythingModal extends Modal {
 			text: `To "${this.settings.publicationName}": ${counts.pages} pages, ${counts.old} old versions, ${counts.curated} curated items, ${counts.overviews} Overviews. ${heldCount} notes are held back (the dry run lists them).`,
 		});
 		contentEl.createEl("p", {
-			text: `These are public records. ${jobs.filter((job) => done.has(job.key)).length} of ${jobs.length} steps were done in earlier runs. At least ${Math.max(1, Math.ceil(points / 32000))} day(s). Obsidian must stay open and this computer awake.`,
+			text: `These are public records. ${jobs.filter((job) => done.has(job.key)).length} of ${jobs.length} steps were done in earlier runs. It will take ${howLong(points)}. Obsidian must stay open and this computer awake.`,
 		});
 		new Setting(contentEl)
 			.setName("Add items to their Semble collections")
