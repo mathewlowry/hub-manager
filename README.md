@@ -311,7 +311,9 @@ does not switch this off: it is the line between your vault and the public web.
 **Links.** A `[[wikilink]]` to another note that could be published becomes a
 link to that note's address. A link to anything else — a note outside the
 fence, an unpublished one — becomes plain text, so a published page never
-reveals where your other notes are.
+reveals where your other notes are. *(0.25.0)* Overviews can be linked to in the
+same way. An Overview without text only has an address once it has been
+published, so publish it before the pages that link to it.
 
 **Tags** come from `hub_tags`. Obsidian's own `tags` is never published.
 

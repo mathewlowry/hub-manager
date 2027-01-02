@@ -181,4 +181,48 @@ const overviewPage = of("site.standard.document").find((d) => d.path.startsWith(
 assert.match(overviewPage.content.text ?? overviewPage.textContent, /cid-dot/, "the Overview's picture is linked in its text");
 assert.ok(of("ai.myhub.sidecar").some((x) => x.selection && x.item?.images?.length === 1), "and kept by its sidecar");
 
+// ── Links from a page to an Overview (0.25.0) ──
+{
+	const text = [{ type: "yaml" }, { type: "heading" }, { type: "paragraph" }];
+	const headings = [{ level: 1 }];
+	const tags = { source: "overview", selection_tags: ["alpha"] };
+	const overview = (name, fm, cache) => {
+		add(`${S.overviewsFolder}/${name}.md`, { ...tags, ...fm });
+		notes.get(`${S.overviewsFolder}/${name}.md`).cache = cache;
+	};
+	const plain = app.metadataCache.getFileCache;
+	app.metadataCache.getFileCache = (f) => ({ ...plain(f), ...notes.get(f.path)?.cache });
+	overview("With Text", { publish: true }, { sections: text, headings });
+	overview("With Slug", { publish: true, slug: "chosen", rkey: "r1" }, { sections: text, headings });
+	overview("Not Ticked", { publish: false }, { sections: text, headings });
+	overview("Online But Held", { publish: false, slug: "held", rkey: "r2" }, { sections: text, headings });
+	overview("Private", { publish: true, visibility: "private", rkey: "r3" }, { sections: text, headings });
+	overview("No Tags", { publish: true, selection_tags: [] }, { sections: text, headings });
+	overview("Empty New", { publish: true }, { sections: [{ type: "yaml" }] });
+	overview("Empty Online", { publish: true, slug: "ignored", rkey: "r4" }, { sections: [{ type: "yaml" }, { type: "heading" }], headings });
+	overview("Only A Subheading", { publish: true, slug: "sub" }, { sections: [{ type: "yaml" }, { type: "heading" }], headings: [{ level: 2 }] });
+	const from = notes.get(`${S.siteFolder}/posts/One.md`).file;
+	const link = publisher.wikilinkResolver(client, from, "https://hub.test");
+	const document = (key) => `at://did:plc:test/site.standard.document/${key}`;
+	assert.deepEqual(link("With Text"), { path: "https://hub.test/overviews/with-text", uri: undefined });
+	assert.deepEqual(link("With Text#A heading"), { path: "https://hub.test/overviews/with-text", uri: undefined });
+	assert.deepEqual(link("With Slug"), { path: "https://hub.test/overviews/chosen", uri: document("r1") });
+	assert.deepEqual(link("Online But Held"), { path: "https://hub.test/overviews/held", uri: document("r2") });
+	assert.deepEqual(link("Empty Online"), { path: "https://hub.test/overviews/r4", uri: undefined });
+	assert.deepEqual(link("Only A Subheading"), { path: "https://hub.test/overviews/sub", uri: undefined });
+	for (const name of ["Not Ticked", "Private", "No Tags", "Empty New", "Held", "Nowhere"]) assert.equal(link(name), null, `${name} stays plain text`);
+	assert.equal(link("Page").path, "https://hub.test/wiki/page", "pages link as before");
+
+	// The address linked to is the one the Overview is really published at.
+	const published = of("site.standard.document").find((d) => d.path.startsWith("/overviews"));
+	notes.get(`${S.overviewsFolder}/Alpha.md`).cache = { sections: text, headings };
+	assert.equal(link("Alpha").path, `https://hub.test${published.path}`);
+	assert.equal(of("ai.myhub.sidecar").filter((x) => x.subject === link("Alpha").uri).length, 1);
+
+	// All the way through: a page's text, sent to the pretend server.
+	add(`${S.siteFolder}/posts/Linker.md`, { source: "hosted", publish: true, type: "think", slug: "linker", published_at: "2020-01-03" }, "See [[With Text|this one]] and [[Not Ticked]].");
+	await publisher.publishInBulk(client, notes.get(`${S.siteFolder}/posts/Linker.md`).file, "https://hub.test", { archived: false });
+	assert.match(JSON.stringify(of("site.standard.document").find((d) => d.path === "/linker")), /See \[this one\]\(https:\/\/hub\.test\/overviews\/with-text\) and Not Ticked\./);
+}
+
 console.log(`all passed: ${writes.length} pretend writes, ${records.size} records`);

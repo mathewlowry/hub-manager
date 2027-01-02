@@ -13,7 +13,7 @@
  * resolver knows the target — otherwise just its text. **Which targets the
  * resolver knows is HubManager's decision, not this file's**: see
  * `wikilinkResolver` in `publishing.ts`, which only ever resolves notes inside
- * the hosted folder.
+ * the hosted folder and Overviews.
  */
 
 export interface ResolvedWikilink {

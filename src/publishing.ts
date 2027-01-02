@@ -64,6 +64,7 @@ import { loadAppPassword } from "./credentials";
 import { CoverResult, formatBytes, prepareCover, prepareImageFile, PreparedCover } from "./coverUpload";
 import { blobUrl, fillImageUrls, findImageEmbeds, ImageEmbed, MAX_IMAGES, replaceImageEmbeds } from "./publish/images";
 import { neverPublishTagIn } from "./neverPublish";
+import { overviewLink } from "./overviewPublishing";
 import { refreshOverviews } from "./overviewRefresh";
 import { isInside } from "./paths";
 import { PdsClient, ListedRecord } from "./publish/atproto";
@@ -440,7 +441,17 @@ export class Publisher {
 		return (target: string) => {
 			const linkpath = target.split("#")[0] ?? target;
 			const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, from.path);
-			if (!dest || !isLinkable(this.app, this.settings(), dest)) return null;
+			if (!dest) return null;
+			// 0.25.0: Overviews live outside the hosted folder, at their own addresses.
+			if (isInside(dest, this.settings().overviewsFolder)) {
+				const overview = overviewLink(this.app, this.settings(), dest);
+				if (!overview) return null;
+				return {
+					path: pubUrl ? `${pubUrl}${overview.path}` : overview.path,
+					uri: overview.isPage && overview.rkey ? `at://${client.did}/${DOCUMENT_COLLECTION}/${overview.rkey}` : undefined,
+				};
+			}
+			if (!isLinkable(this.app, this.settings(), dest)) return null;
 
 			const fm = frontmatterOf(this.app, dest);
 			const rkey = str(fm.rkey);

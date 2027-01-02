@@ -52,21 +52,48 @@ function selectionTags(app: App, file: TFile): string[] {
 	return list.map((tag) => String(tag).trim().replace(/^#/, "")).filter(Boolean).slice(0, 200);
 }
 
-function outsideOverviewFence(app: App, settings: HubManagerSettings, file: TFile): string | null {
+function outsideOverviewFence(app: App, settings: HubManagerSettings, file: TFile, requireFlag = true): string | null {
 	if (file.extension !== "md") return "it isn't a note";
 	if (!isInside(file, settings.overviewsFolder)) return `it isn't inside ${settings.overviewsFolder}`;
 	const fm = frontmatterOf(app, file);
 	if (fm.source !== "overview") return "it isn't marked source: overview";
-	if (fm.publish !== true) return "it doesn't have publish: true";
+	if (requireFlag && fm.publish !== true) return "it doesn't have publish: true";
 	return null;
 }
 
-export function whyNotPublishableOverview(app: App, settings: HubManagerSettings, file: TFile): string | null {
-	const outside = outsideOverviewFence(app, settings, file);
+export function whyNotPublishableOverview(app: App, settings: HubManagerSettings, file: TFile, requireFlag = true): string | null {
+	const outside = outsideOverviewFence(app, settings, file, requireFlag);
 	if (outside) return outside;
 	if (str(frontmatterOf(app, file).visibility).toLowerCase() === "private") return "it's marked visibility: private, and these records are public";
 	if (!selectionTags(app, file).length) return "it has no selection_tags";
 	return whyBlockedByTag(app, settings, file);
+}
+
+/** Anything besides the properties, comments and a leading `# ` heading? */
+function hasText(app: App, file: TFile): boolean {
+	const cache = app.metadataCache.getFileCache(file);
+	const sections = (cache?.sections ?? []).filter((section) => section.type !== "yaml" && section.type !== "comment");
+	if (sections[0]?.type === "heading" && cache?.headings?.[0]?.level === 1) sections.shift();
+	return sections.length > 0;
+}
+
+/**
+ * Where a published page may link to for this Overview, or null when the link
+ * must stay plain text. The same rule as `isLinkable` for pages: it could be
+ * published, or it's already online and only held.
+ *
+ * An Overview without text has its key as its address, so it can't be linked
+ * to until it has been published once.
+ */
+export function overviewLink(app: App, settings: HubManagerSettings, file: TFile): { path: string; rkey: string; isPage: boolean } | null {
+	const fm = frontmatterOf(app, file);
+	const rkey = str(fm.rkey);
+	if (whyNotPublishableOverview(app, settings, file, !rkey) !== null) return null;
+	if (hasText(app, file)) {
+		const slug = deriveDocumentPath(file.path, settings.overviewsFolder, str(fm.slug) || undefined);
+		return { path: `/overviews${slug}`, rkey, isPage: true };
+	}
+	return rkey ? { path: `/overviews/${rkey}`, rkey, isPage: false } : null;
 }
 
 export function canPublishOverview(app: App, settings: HubManagerSettings): boolean {
